@@ -5,7 +5,7 @@
     /* ================= التخزين ================= */
     var STORE_KEY = 'qa.v2.state';
     var EXAM_STATE_KEY = 'qa.v2.examstate';
-    var APP_VERSION = '2.6';
+    var APP_VERSION = '2.7';
 
     function loadStore() {
         try {
@@ -1778,14 +1778,41 @@
         if (icon) icon.textContent = '\u25B6';
     }
 
+    /* المساحة المحجوزة فوق المحتوى: الشريط العلوي + مشغّل الصوت */
+    function stickyOffset() {
+        var topbar = document.querySelector('.topbar');
+        var player = document.querySelector('.player');
+        var h = (topbar ? topbar.getBoundingClientRect().height : 0) + (player ? player.getBoundingClientRect().height : 0);
+        return Math.round(h) + 12;
+    }
+
+    function scrollBlockIntoView(block) {
+        if (!block) return;
+        var offset = stickyOffset();
+        var rect = block.getBoundingClientRect();
+        /* القسم بيتحاذى من فوق تحت المشغّل بالظبط، مش في نص الشاشة */
+        var top = window.scrollY + rect.top - offset;
+        window.scrollTo({ top: Math.max(0, Math.round(top)), behavior: 'smooth' });
+    }
+
+    /* الكلمة اللي بتتقرأ لو طلعت تحت المشغّل أو ورا الشريط السفلي، نزحلقها للنور */
+    function ensureWordVisible(el) {
+        if (!el) return;
+        var offset = stickyOffset();
+        var rect = el.getBoundingClientRect();
+        var bottomLimit = window.innerHeight - 96;
+        if (rect.top < offset || rect.bottom > bottomLimit) {
+            var target = window.scrollY + rect.top - offset - 28;
+            window.scrollTo({ top: Math.max(0, Math.round(target)), behavior: 'smooth' });
+        }
+    }
+
     function markSection(sec) {
         var blocks = document.querySelectorAll('.ablock');
         for (var i = 0; i < blocks.length; i += 1) {
             var on = Number(blocks[i].getAttribute('data-sec')) === Number(sec);
             blocks[i].classList.toggle('on', on);
-            if (on && typeof blocks[i].scrollIntoView === 'function') {
-                blocks[i].scrollIntoView({ block: 'center', behavior: 'smooth' });
-            }
+            if (on) scrollBlockIntoView(blocks[i]);
         }
     }
 
@@ -1862,6 +1889,7 @@
             if (el) {
                 el.classList.add('on');
                 lastWord = idx;
+                ensureWordVisible(el);
             }
         }
 
