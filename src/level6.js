@@ -109,8 +109,16 @@ EXAMS[6] = {
     title: 'امتحان المستوى السادس',
     intro: '8 أسئلة اختيار من متعدد وسؤال كتابي عن SQL. النجاح من 70%.',
     mcq: [
-        { id: 'l6q1', q: 'إزاي تجيب صف مستخدم بالإيميل؟', options: ['SELECT * FROM users WHERE email = \'...\'', 'SELECT users', 'FIND users'], answer: 0, why: 'الفلترة بشرط.' },
-        { id: 'l6q2', q: 'LEFT JOIN بيفرق عن INNER JOIN في إيه؟', options: ['بيرجع كل صفوف الجدول الأول حتى بدون تطابق', 'أسرع', 'بيشتغل على جدول واحد'], answer: 0, why: 'LEFT بيحافظ على صفوف الجدول الأول.' },
+        { id: 'l6q1', q: 'إزاي تجيب صف مستخدم بالإيميل؟', options: [
+                'SELECT * FROM users WHERE email = \\\'...\\\'',
+                'SELECT users WHERE email',
+                'FIND users BY email',
+            ], answer: 0, why: 'الفلترة بشرط.' },
+        { id: 'l6q2', q: 'LEFT JOIN بيفرق عن INNER JOIN في إيه؟', options: [
+                'بيرجع كل صفوف الجدول الأول حتى بدون تطابق',
+                'أسرع في التنفيذ على الجداول الكبيرة',
+                'بيشتغل على جدول واحد بس مش اتنين',
+            ], answer: 0, why: 'LEFT بيحافظ على صفوف الجدول الأول.' },
         { id: 'l6q3', q: 'HAVING بيشتغل إمتى؟', options: ['بعد التجميع', 'قبل الفلترة', 'بدل WHERE'], answer: 0, why: 'HAVING بعد GROUP BY.' },
         { id: 'l6q4', q: 'تلاقي الصفوف بقيمة NULL؟', options: ['WHERE col = NULL', 'WHERE col IS NULL', 'WHERE col = 0'], answer: 1, why: 'المقارنة بـ NULL ما بترجعش نتيجة.' },
         { id: 'l6q5', q: 'الفرق بين COUNT(*) و COUNT(col)؟', options: ['نفس الحاجة', 'COUNT(col) بيتجاهل NULL', 'COUNT(*) أبطأ'], answer: 1, why: 'COUNT على العمود بيتجاهل القيم الفاضية.' },

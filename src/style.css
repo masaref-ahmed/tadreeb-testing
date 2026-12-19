@@ -411,3 +411,9 @@ h1, h2.sec, .lvl h2, .cert .t { animation: glowText 4.4s ease-in-out infinite; }
     word-break: break-word;
     overflow-x: auto;
 }
+
+/* وصول: تركيز واضح بالكيبورد */
+:focus-visible{outline:3px solid #1F6F78;outline-offset:2px;border-radius:10px}
+button:focus-visible,a:focus-visible,[role="button"]:focus-visible{outline:3px solid #1F6F78;outline-offset:2px}
+.warnbar{background:#FFF4CC;color:#5A4300;border:1px solid #E8CF7A;border-radius:12px;padding:10px 12px;font-size:13px;line-height:1.7;margin-bottom:10px}
+@media (prefers-reduced-motion: reduce){*{animation-duration:.001ms !important;animation-iteration-count:1 !important;transition-duration:.001ms !important}}

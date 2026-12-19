@@ -118,6 +118,46 @@
         return false;
     }
 
+    var NEGATIONS = ['مش', 'ما', 'لا', 'غير', 'مفيش', 'بدون', 'ملوش', 'ملها'];
+
+    /* كلمات النص بجذورها */
+    function words(text) {
+        return norm(text).split(' ').filter(Boolean);
+    }
+
+    function isNegated(list, index) {
+        var from = Math.max(0, index - 3);
+        for (var i = from; i < index; i += 1) {
+            var word = stem(list[i]);
+            for (var j = 0; j < NEGATIONS.length; j += 1) {
+                if (word === stem(NEGATIONS[j])) return true;
+            }
+        }
+        return false;
+    }
+
+    /* كل مواضع كلمة المفهوم في النص، مع تجاهل اللي قبلها نفي */
+    function occurrences(text, term) {
+        var list = words(text);
+        var t = norm(term);
+        var found = [];
+        if (!t) return found;
+        if (t.indexOf(' ') !== -1) {
+            if (norm(text).indexOf(t) !== -1) found.push(0);
+            return found;
+        }
+        var st = stem(t);
+        for (var i = 0; i < list.length; i += 1) {
+            var w = stem(list[i]);
+            var same = w === st || (st.length >= 4 && w.length > st.length && w.indexOf(st) !== -1);
+            if (!same && st.length >= 4 && w.length >= 3 && Math.abs(w.length - st.length) <= 2) {
+                same = lev(w, st) <= (st.length >= 7 ? 2 : 1);
+            }
+            if (same && !isNegated(list, i)) found.push(i);
+        }
+        return found;
+    }
+
     /* مطابقة نقطة تصحيح: النص الأصلي، أو أي مرادف ليها */
     function match(text, terms) {
         var list = Array.isArray(terms) ? terms : [terms];
@@ -131,10 +171,28 @@
         return false;
     }
 
+    function matchStrict(text, terms) {
+        var list = Array.isArray(terms) ? terms : [terms];
+        for (var i = 0; i < list.length; i += 1) {
+            if (occurrences(text, list[i]).length) return true;
+            var syn = expand(list[i]);
+            for (var j = 0; j < syn.length; j += 1) {
+                if (occurrences(text, syn[j]).length) return true;
+            }
+        }
+        return false;
+    }
+
+    function wordCount(text) {
+        return words(text).length;
+    }
+
     window.Grader = {
         norm: norm,
         stem: stem,
         match: match,
+        matchStrict: matchStrict,
+        wordCount: wordCount,
         contains: containsConcept
     };
 }());

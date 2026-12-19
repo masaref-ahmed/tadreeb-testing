@@ -4,6 +4,8 @@
 
     /* ================= التخزين ================= */
     var STORE_KEY = 'qa.v2.state';
+    var EXAM_STATE_KEY = 'qa.v2.examstate';
+    var APP_VERSION = '2.3';
 
     function loadStore() {
         try {
@@ -14,18 +16,27 @@
                 exams: (parsed && parsed.exams) ? parsed.exams : {},
                 name: (parsed && parsed.name) ? parsed.name : '',
                 read: (parsed && parsed.read) ? parsed.read : {},
-                practice: (parsed && parsed.practice) ? parsed.practice : {}
+                practice: (parsed && parsed.practice) ? parsed.practice : {},
+                quiz: (parsed && parsed.quiz) ? parsed.quiz : {},
+                mistakes: (parsed && parsed.mistakes) ? parsed.mistakes : {}
             };
         } catch (error) {
-            return { reports: {}, exams: {}, name: '', read: {}, practice: {} };
+            return { reports: {}, exams: {}, name: '', read: {}, practice: {}, quiz: {}, mistakes: {} };
         }
     }
 
-    EXAMS[1] = LEVEL1_EXAM;
-    PRACTICES[1] = { type: 'app' };
-
     var store = loadStore();
     var storageOK = true;
+
+    /* فحص إن الجهاز بيسمح بالحفظ، وإلا بنحذّر المتدرب بدل ما نضحك عليه */
+    (function probeStorage() {
+        try {
+            localStorage.setItem('qa.probe', '1');
+            localStorage.removeItem('qa.probe');
+        } catch (error) {
+            storageOK = false;
+        }
+    }());
 
     function saveStore() {
         try { localStorage.setItem(STORE_KEY, JSON.stringify(store)); }
@@ -43,14 +54,21 @@
             .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
     }
 
+    function toAsciiDigits(text) {
+        return String(text === undefined || text === null ? '' : text)
+            .replace(/[\u0660-\u0669]/g, function (d) { return String(d.charCodeAt(0) - 0x0660); })
+            .replace(/[\u06F0-\u06F9]/g, function (d) { return String(d.charCodeAt(0) - 0x06F0); });
+    }
+
     function norm(input) {
-        return String(input || '').toLowerCase()
+        return toAsciiDigits(input).toLowerCase()
             .replace(/[\u064B-\u0652\u0670\u0640]/g, '')
             .replace(/[إأآٱ]/g, 'ا').replace(/ى/g, 'ي').replace(/ؤ/g, 'و').replace(/ئ/g, 'ي').replace(/ة/g, 'ه')
             .replace(/[^\p{L}\p{N}\s]/gu, ' ').replace(/\s+/g, ' ').trim();
     }
 
     function conceptMatch(text, terms) {
+        if (window.Grader && window.Grader.matchStrict) return window.Grader.matchStrict(text, terms);
         if (window.Grader) return window.Grader.match(text, terms);
         var list = Array.isArray(terms) ? terms : [terms];
         return list.some(function (term) { return norm(text).indexOf(norm(term)) !== -1; });
@@ -58,7 +76,9 @@
 
     function hit(text, term) {
         var t = norm(term);
-        return Boolean(t) && norm(text).indexOf(t) !== -1;
+        if (!t) return false;
+        if (window.Grader && Grader.matchStrict) return Grader.matchStrict(text, [term]);
+        return norm(text).indexOf(t) !== -1;
     }
 
     function weightOf(text, terms) {
@@ -70,9 +90,10 @@
     }
 
     function stepCount(text) {
-        var byLine = String(text || '').split(/\n+/).filter(function (line) { return line.trim().length > 3; });
+        var clean = toAsciiDigits(text);
+        var byLine = clean.split(/\n+/).filter(function (line) { return line.trim().length > 3; });
         if (byLine.length >= 2) return byLine.length;
-        return String(text || '').split(/(?:^|\s)\d+\s*[).\-]\s*/).filter(function (part) { return part.trim().length > 3; }).length;
+        return clean.split(/(?:^|\s)\d+\s*[).\-]\s*/).filter(function (part) { return part.trim().length > 3; }).length;
     }
 
     /* ================= تقييم التقرير ================= */
@@ -187,10 +208,24 @@
     }
 
     function updateRing() {
-        var found = foundBugs().length;
+        var lessonsTotal = 0;
+        var lessonsRead = 0;
+        var practicesDone = 0;
+        var examsPassed = 0;
+        LEVELS.forEach(function (level) {
+            lessonsTotal += explainCount(level.n);
+            lessonsRead += readCountFor(level.n);
+            if (practiceDone(level.n)) practicesDone += 1;
+            var exam = store.exams['level-' + level.n];
+            if (exam && exam.passed) examsPassed += 1;
+        });
         var final = store.exams['final'];
-        var level = store.exams['level-1'];
-        var pct = Math.round(((found / BUGS.length) * 0.6 + (level && level.passed ? 0.2 : 0) + (final && final.passed ? 0.2 : 0)) * 100);
+        var ratio = 0;
+        if (lessonsTotal) ratio += (lessonsRead / lessonsTotal) * 0.45;
+        ratio += (practicesDone / LEVELS.length) * 0.2;
+        ratio += (examsPassed / LEVELS.length) * 0.25;
+        if (final && final.passed) ratio += 0.1;
+        var pct = final && final.passed ? 100 : Math.min(100, Math.round(ratio * 100));
         var ring = document.getElementById('ring');
         if (!ring) return;
         var c = 2 * Math.PI * 14;
@@ -200,6 +235,42 @@
     }
 
     /* ================= الرئيسية ================= */
+    function formatDate(iso) {
+        if (!iso) return '—';
+        var date = new Date(iso);
+        if (isNaN(date.getTime())) return '—';
+        return ar(date.getDate()) + '/' + ar(date.getMonth() + 1) + '/' + ar(date.getFullYear());
+    }
+
+    /* أول حاجة لسه ما خلصتش: درس، تمرين، امتحان مستوى، امتحان نهائي، شهادة */
+    function nextStep() {
+        for (var i = 0; i < LEVELS.length; i += 1) {
+            var level = LEVELS[i];
+            var n = level.n;
+            if (!levelUnlocked(n)) {
+                return { path: '/map', label: 'روح للطريق', sub: 'المستوى ' + ar(n) + ' لسه مقفول' };
+            }
+            for (var j = 0; j < level.lessons.length; j += 1) {
+                if (level.lessons[j].kind !== 'lesson') continue;
+                if (!store.read[n + '-' + j]) {
+                    return { path: '/lesson/' + n + '/' + j, label: 'كمّل من حيث ما وقفت', sub: 'المستوى ' + ar(n) + ' · ' + level.lessons[j].t };
+                }
+            }
+            if (!practiceDone(n)) {
+                return { path: '/level/' + n, label: 'كمّل من حيث ما وقفت', sub: 'المستوى ' + ar(n) + ' · التمرين' };
+            }
+            var exam = store.exams['level-' + n];
+            if (!exam || !exam.passed) {
+                return { path: '/exam/level-' + n, label: 'كمّل من حيث ما وقفت', sub: 'المستوى ' + ar(n) + ' · امتحان المستوى' };
+            }
+        }
+        var final = store.exams['final'];
+        if (!final || !final.passed) {
+            return { path: '/exam/final', label: 'الامتحان النهائي', sub: 'خلّصت المستويات كلها · باقي الامتحان النهائي' };
+        }
+        return { path: '/certificate', label: 'شهادتك جاهزة', sub: 'اعرض الشهادة والبورتفوليو' };
+    }
+
     function viewHome() {
         var found = foundBugs().length;
         var level = store.exams['level-1'];
@@ -226,18 +297,23 @@
         }).join('');
         road += '<li class="certstep" style="--i:10" data-go="/certificate"><span class="n">★</span><b>الشهادة والبورتفوليو</b></li>';
 
+        var step = nextStep();
+
         return '<div class="coach" id="coach">' + COACH +
             '<div class="bubble" id="bubble">أهلاً يا بطل! أنا سامي مدرّبك. هنبدأ من الصفر، وكل درس هتطبّقه على طول.</div></div>' +
             '<div class="prog"><div class="row"><span>عيوب «دفتر» اللي لقيتها</span><span>' + ar(found) + ' من ' + ar(BUGS.length) + ' عيوب</span></div>' +
             '<div class="dots">' + dots + '</div></div>' +
-            '<button class="btn" data-go="/level/' + currentLevel + '">كمّل من حيث ما وقفت</button>' +
-            '<div class="sm" style="text-align:center;margin-top:8px">المستوى ' + ar(currentLevel) + ' · ' + esc(current.lessons[0].t) + '</div>' +
+            '<button class="btn" data-go="' + step.path + '">' + esc(step.label) + '</button>' +
+            '<div class="sm" style="text-align:center;margin-top:8px">' + esc(step.sub) + '</div>' +
             '<div class="card lvl"><div class="top"><div><div class="sm">المستوى ' + ar(currentLevel) + ' من ' + ar(10) + '</div><h2>' + esc(current.title) + '</h2></div>' +
             '<span class="tag">' + ar(lessonsDone) + ' من ' + ar(current.lessons.length) + ' خلصت</span></div>' +
             '<div class="dots">' + lessonDots + '</div>' +
-            '<div class="chips"><span>' + ar(explainCount(currentLevel)) + ' دروس شرح</span><span>' + (PRACTICES[currentLevel].type === 'app' ? 'تمرين على «دفتر»' : 'تمرين كتابة') + '</span><span>امتحان</span></div></div>' +
+            '<div class="chips"><span>' + ar(explainCount(currentLevel)) + ' دروس شرح</span><span>كويز: ' + ar(quizDoneCount(currentLevel)) + ' من ' + ar(explainCount(currentLevel)) + '</span><span>' + (PRACTICES[currentLevel].type === 'app' ? 'تمرين على «دفتر»' : 'تمرين كتابة') + '</span><span>امتحان</span></div></div>' +
             '<h2 class="sec">طريقك لحد الشغل</h2>' +
-            '<ul class="road">' + road + '</ul>';
+            '<ul class="road">' + road + '</ul>' +
+            '<div class="card" style="margin-top:16px" data-go="/review" data-tap><div class="sm">راجع الأخطاء</div><b style="font-size:15px">' +
+            (Object.keys(store.mistakes || {}).length ? ar(Object.keys(store.mistakes).length) + ' سؤال محتاج مراجعة' : 'مفيش أسئلة غلطت فيها') + '</b></div>' +
+            '<div class="card" style="margin-top:10px" data-go="/settings" data-tap><div class="sm">الإعدادات</div><b style="font-size:15px">تصدير التقدم · استيراد · تصفير</b></div>';
     }
 
     /* ================= الطريق ================= */
@@ -261,9 +337,10 @@
         var items = LEVELS.map(function (item) {
             var unlocked = levelUnlocked(item.n);
             var cls = item.n === cur ? 'cur' : unlocked ? '' : 'lock';
-            return '<li class="' + cls + '" style="--i:' + (item.n - 1) + '" data-go="/level/' + item.n + '">' +
+            var go = unlocked ? ' data-go="/level/' + item.n + '"' : '';
+            return '<li class="' + cls + '" style="--i:' + (item.n - 1) + '"' + go + '>' +
                 '<span class="n"' + (item.n > 9 ? ' style="font-size:11px"' : '') + '>' + ar(item.n) + '</span>' + esc(item.title) +
-                (item.n === cur ? '<span class="here">إنت هنا</span>' : '') + '</li>';
+                (item.n === cur ? '<span class="here">إنت هنا</span>' : unlocked ? '' : '<span class="kind">مقفول</span>') + '</li>';
         }).join('') + '<li class="certstep" style="--i:10" data-go="/certificate"><span class="n">★</span><b>الشهادة والبورتفوليو</b></li>';
 
         return '<button class="back" data-go="/">‹ الرئيسية</button>' +
@@ -306,6 +383,13 @@
     }
 
     function viewLevel(n) {
+        if (!n || n < 1 || n > LEVELS.length || !LEVELS[n - 1]) return notFoundScreen();
+        if (!levelUnlocked(n)) {
+            return '<button class="back" data-go="/map">‹ الطريق</button>' +
+                '<div class="card" style="margin-top:12px"><b style="font-size:16px">المستوى ' + ar(n) + ' لسه مقفول</b>' +
+                '<p class="sm" style="margin-top:6px">خلّص المستوى ' + ar(n - 1) + ' وعدّي امتحانه، والمستوى ده هيتفتح لوحده.</p>' +
+                '<div class="btn-row"><button class="btn" data-go="/level/' + (n - 1) + '">روح للمستوى ' + ar(n - 1) + '</button></div></div>';
+        }
         var level = LEVELS[n - 1];
         var practice = PRACTICES[n];
         var exam = EXAMS[n];
@@ -339,7 +423,7 @@
                 '<div class="stage"><div class="mini" id="mini">' + miniAppHtml() + '</div></div>' +
                 '<div class="counter"><b>لقيت <span id="c">' + ar(foundCount) + '</span> من ' + ar(BUGS.length) + ' عيوب</b><div class="dots" id="d">' + dots + '</div></div>' +
                 '<button class="btn" id="log" data-tap>سجّل العيب</button>' +
-                '<div class="toast" id="t">اختار حقل وشوف التطبيق بيعمل إيه</div>' +
+                '<div class="toast" id="t" role="status" aria-live="polite">اختار حقل وشوف التطبيق بيعمل إيه</div>' +
                 '<div id="report-slot"></div>';
         } else {
             var saved = store.practice['level-' + n];
@@ -354,6 +438,7 @@
         }
 
         return '<button class="back" data-go="/map">‹ المستوى ' + ar(n) + ' · ' + esc(level.title) + '</button>' +
+            '<div class="prog" style="margin-top:10px"><div class="row"><span>كويزات الدرس</span><span>' + ar(quizDoneCount(n)) + ' من ' + ar(explainCount(n)) + '</span></div></div>' +
             '<ul class="lessons">' + lessons + '</ul>' +
             practiceBlock +
             '<div class="btn-row" style="margin-top:18px">' +
@@ -365,8 +450,9 @@
 
     function miniAppHtml() {
         function field(key, label, type, hint) {
-            return '<div><div class="lab">' + esc(label) + '</div>' +
-                '<input class="inp" id="f-' + key + '" type="' + type + '" dir="auto" autocomplete="off">' +
+            var mode = key === 'phone' ? ' inputmode="tel"' : key === 'email' ? ' inputmode="email"' : '';
+            return '<div><label class="lab" for="f-' + key + '">' + esc(label) + '</label>' +
+                '<input class="inp" id="f-' + key + '" type="' + type + '" dir="auto" autocomplete="off"' + mode + '>' +
                 (hint ? '<div class="sm" style="font-size:11px;margin:-4px 0 6px">' + esc(hint) + '</div>' : '') +
                 '<div class="err" id="e-' + key + '"></div></div>';
         }
@@ -485,18 +571,25 @@
         var final = store.exams['final'];
         var found = foundBugs().length;
 
+        var allLevelsPassed = LEVELS.every(function (level) {
+            var result = store.exams['level-' + level.n];
+            return Boolean(result && result.passed);
+        });
+
         var cards = LEVELS.map(function (level) {
             var result = store.exams['level-' + level.n];
             var open = levelUnlocked(level.n);
             var exam = EXAMS[level.n];
             var count = exam ? exam.mcq.length : 0;
-            var note = level.n === 1 ? 'عيوب لقطتها: ' + ar(found) + ' من ' + ar(5) + '.' : 'النجاح يفتح المستوى اللي بعده.';
+            var note = level.n === 1 ? 'عيوب لقطتها: ' + ar(found) + ' من ' + ar(BUGS.length) + '.' : 'النجاح يفتح المستوى اللي بعده.';
+            var button = open
+                ? '<button class="btn' + (result ? ' secondary' : '') + '" data-go="/exam/level-' + level.n + '" data-tap>' + (result ? 'حاول تاني' : 'ابدأ الامتحان') + '</button>'
+                : '<button class="btn secondary" disabled aria-disabled="true">يتفتح بعد المستوى ' + ar(level.n - 1) + '</button>';
             return '<div class="card" style="margin-top:12px' + (open ? '' : ';opacity:.62') + '">' +
                 '<div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><b style="font-size:15px">المستوى ' + ar(level.n) + ' · ' + esc(level.title) + '</b>' +
                 '<span class="tag">' + (result ? ar(result.best) + ' من ' + ar(100) : open ? 'متاح' : 'مقفول') + '</span></div>' +
                 '<p class="sm" style="margin-top:6px">' + ar(count) + ' أسئلة اختيار من متعدد وسؤال كتابي. ' + note + '</p>' +
-                '<div class="btn-row"><button class="btn' + (result ? ' secondary' : '') + '" data-go="/exam/level-' + level.n + '" data-tap>' +
-                (open ? (result ? 'حاول تاني' : 'ابدأ الامتحان') : 'يتفتح بعد المستوى ' + ar(level.n - 1)) + '</button></div></div>';
+                '<div class="btn-row">' + button + '</div></div>';
         }).join('');
 
         return '<h2 class="sec" style="margin-top:0">الامتحانات</h2>' +
@@ -505,14 +598,52 @@
             '<div class="card" style="margin-top:18px">' +
             '<div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><b style="font-size:16px">الامتحان النهائي</b>' +
             '<span class="tag">' + (final ? ar(final.best) + ' من ' + ar(100) : 'لسه') + '</span></div>' +
-            '<p class="sm" style="margin-top:6px">' + ar(FINAL_EXAM.mcq.length) + ' أسئلة وسؤالين كتابيين، بيغطي المستويات العشرة.</p>' +
-            '<div class="btn-row"><button class="btn secondary" data-go="/exam/final" data-tap>' + (final ? 'حاول تاني' : 'ابدأ الامتحان النهائي') + '</button></div></div>';
+            '<p class="sm" style="margin-top:6px">' + ar(FINAL_EXAM.mcq.length) + ' أسئلة وسؤالين كتابيين، بيغطي المستويات العشرة. ' +
+            (allLevelsPassed ? '' : 'بيفتح بعد ما تعدّي امتحانات المستويات العشرة.') + '</p>' +
+            '<div class="btn-row">' + (allLevelsPassed
+                ? '<button class="btn secondary" data-go="/exam/final" data-tap>' + (final ? 'حاول تاني' : 'ابدأ الامتحان النهائي') + '</button>'
+                : '<button class="btn secondary" disabled aria-disabled="true">مقفول لحد ما تخلّص المستويات</button>') + '</div></div>';
     }
 
-    var examState = {};
+    var examState = null;
+
+    function loadExamState() {
+        if (examState) return examState;
+        try {
+            examState = JSON.parse(localStorage.getItem(EXAM_STATE_KEY) || '{}') || {};
+        } catch (error) {
+            examState = {};
+        }
+        return examState;
+    }
+
+    function saveExamState() {
+        try { localStorage.setItem(EXAM_STATE_KEY, JSON.stringify(examState || {})); } catch (error) { /* ignored */ }
+    }
+
     function examStore(exam) {
-        if (!examState[exam.id]) examState[exam.id] = { answers: {}, written: {}, result: null };
-        return examState[exam.id];
+        var all = loadExamState();
+        if (!all[exam.id]) all[exam.id] = { answers: {}, written: {}, result: null };
+        return all[exam.id];
+    }
+
+    /* ترتيب عرض مختلط لكل سؤال، ثابت طول الجلسة، مع الاحتفاظ برقم الإجابة الصح */
+    function shuffledOrder(state, id, length) {
+        if (!state.order) state.order = {};
+        var saved = state.order[id];
+        if (!saved || saved.length !== length) {
+            var order = [];
+            for (var i = 0; i < length; i += 1) order.push(i);
+            for (var k = order.length - 1; k > 0; k -= 1) {
+                var r = Math.floor(Math.random() * (k + 1));
+                var tmp = order[k];
+                order[k] = order[r];
+                order[r] = tmp;
+            }
+            state.order[id] = order;
+            saved = order;
+        }
+        return saved;
     }
 
     function viewExam(exam) {
@@ -528,12 +659,13 @@
 
         var questions = exam.mcq.map(function (q, index) {
             var chosen = state.answers[q.id];
-            var options = q.options.map(function (option, oi) {
+            var order = shuffledOrder(state, q.id, q.options.length);
+            var options = order.map(function (oi) {
                 var cls = 'opt';
                 if (state.result) { if (oi === q.answer) cls += ' correct'; else if (chosen === oi) cls += ' wrong'; }
                 else if (chosen === oi) cls += ' on';
                 return '<button type="button" class="' + cls + '" data-q="' + q.id + '" data-i="' + oi + '" data-tap' + (state.result ? ' disabled' : '') + '>' +
-                    '<span class="bullet"></span><span>' + esc(option) + '</span></button>';
+                    '<span class="bullet"></span><span>' + esc(q.options[oi]) + '</span></button>';
             }).join('');
             return '<div class="q"><div class="q-text"><span class="q-num">' + ar(index + 1) + '</span><span>' + esc(q.q) + '</span></div>' +
                 options + (state.result ? '<p class="why">' + esc(q.why) + '</p>' : '') + '</div>';
@@ -545,7 +677,7 @@
                 '<textarea class="inp" data-w="' + q.id + '" dir="auto"' + (state.result ? ' disabled' : '') + ' placeholder="اكتب إجابتك هنا">' + esc(state.written[q.id] || '') + '</textarea>' +
                 (grade ? '<div class="written-result"><p><b>نقاط لقطتها:</b> ' + (grade.matched.length ? esc(grade.matched.join('، ')) : 'مفيش') + '</p>' +
                     (grade.missed.length ? '<p><b>نقاط ناقصة:</b> ' + esc(grade.missed.join('، ')) + '</p>' : '') +
-                    (grade.feedback ? '<p><b>ملاحظة:</b> ' + esc(grade.feedback) + '</p>' : '') +
+                    (grade.thin ? '<p><b>ملاحظة:</b> الإجابة قصيرة على عدد النقاط، فمحتاجة شرح أكتر لكل نقطة.</p>' : '') +
                     '<p><b>إجابة نموذجية:</b></p><p>' + esc(q.model) + '</p></div>' : '') + '</div>';
         }).join('');
 
@@ -555,7 +687,9 @@
                 '<div class="card"><div class="grade-score" style="font-size:24px">' + ar(state.result.score) + ' من ' + ar(100) + '</div>' +
                 '<ul class="score-lines" style="margin-top:8px"><li>اختيار من متعدد: ' + ar(state.result.mcq) + ' من ' + ar(80) + '</li>' +
                 '<li>السؤال الكتابي: ' + ar(state.result.writtenScore) + ' من ' + ar(20) + '</li></ul>' +
-                '<p class="sm">' + (state.result.passed ? 'الدرجة اتسجلت في تقدمك.' : 'راجع الأسئلة وجرب تاني، المحاولة مفتوحة.') + '</p>' +
+                '<p class="sm">' + (state.result.passed ? 'الدرجة اتسجلت في تقدمك.' :
+                    (state.result.score >= 70 ? 'المجموع كويس، بس الجزء الكتابي أقل من الحد (' + ar(state.result.writtenMinimum) + ' من ' + ar(20) + '). اكتب إجابة أوضح وجرب تاني.' :
+                     'راجع الأسئلة وجرب تاني، المحاولة مفتوحة.')) + '</p>' +
 
                 '<div class="btn-row"><button class="btn" id="exam-retry" data-tap>حاول تاني</button>' +
                 (state.result.passed && exam.id === 'level-1' ? '<button class="btn secondary" data-go="/exam/final">الامتحان النهائي</button>' : '') +
@@ -576,40 +710,283 @@
             result;
     }
 
+    /* تصحيح إجابة كتابية: نقاط المحتوى + حد أدنى للكلام + منع حشو المرادفات */
+    function scoreAnswer(rubric, need, answer) {
+        var text = String(answer || '');
+        var words = window.Grader && Grader.wordCount ? Grader.wordCount(text) : norm(text).split(' ').filter(Boolean).length;
+        var matched = [];
+        var missed = [];
+        if (words < 5) {
+            rubric.forEach(function (item) { missed.push(item.label); });
+            return { matched: matched, missed: missed, words: words, thin: true };
+        }
+        rubric.forEach(function (item) {
+            if (conceptMatch(text, item.any)) matched.push(item.label);
+            else missed.push(item.label);
+        });
+        /* كل نقطة محتاجة سياق: ٦ كلمات على الأقل لكل نقطة، وإلا بنحسب اللي النص يستحقه */
+        var allowed = Math.max(1, Math.floor(words / 6));
+        var thin = false;
+        if (matched.length > allowed) {
+            thin = true;
+            var dropped = matched.splice(allowed);
+            dropped.forEach(function (label) { missed.push(label); });
+        }
+        return { matched: matched, missed: missed, words: words, thin: thin, need: need };
+    }
+
     function submitExam(exam, state) {
         var mcqPoints = 80 / exam.mcq.length;
         var writtenPoints = 20 / exam.written.length;
         var correct = exam.mcq.filter(function (q) { return state.answers[q.id] === q.answer; }).length;
         var mcq = correct * mcqPoints;
+        exam.mcq.forEach(function (q) {
+            if (state.answers[q.id] !== q.answer) store.mistakes[q.id] = true;
+            else delete store.mistakes[q.id];
+        });
         var writtenGrades = {};
         var writtenScore = 0;
 
         exam.written.forEach(function (q) {
             var answer = state.written[q.id] || '';
-            var matched = [], missed = [];
-            q.rubric.forEach(function (item) {
-                if (conceptMatch(answer, item.any)) matched.push(item.label);
-                else missed.push(item.label);
-            });
-            writtenGrades[q.id] = { matched: matched, missed: missed };
-            writtenScore += matched.length >= q.need ? writtenPoints : (matched.length / q.need) * writtenPoints;
+            var graded = scoreAnswer(q.rubric, q.need, answer);
+            writtenGrades[q.id] = { matched: graded.matched, missed: graded.missed, thin: graded.thin, words: graded.words };
+            writtenScore += graded.matched.length >= q.need ? writtenPoints : (graded.matched.length / q.need) * writtenPoints;
         });
 
         var score = Math.round(mcq + writtenScore);
-        state.result = { score: score, passed: score >= 70, mcq: Math.round(mcq), writtenScore: Math.round(writtenScore), writtenGrades: writtenGrades };
+        var writtenMinimum = 10;
+        var passed = score >= 70 && Math.round(writtenScore) >= writtenMinimum;
+        state.result = { score: score, passed: passed, mcq: Math.round(mcq), writtenScore: Math.round(writtenScore), writtenGrades: writtenGrades, writtenMinimum: writtenMinimum };
         saveExamResult(exam, state.result);
         saveStore();
+        saveExamState();
         render();
     }
 
     function saveExamResult(exam, result) {
         var previous = store.exams[exam.id];
+        var passed = (typeof result.passed === 'boolean' ? result.passed : result.score >= 70) || Boolean(previous && previous.passed);
         store.exams[exam.id] = {
             best: Math.max(result.score, previous ? previous.best : 0),
             last: result.score,
-            attempts: (previous ? previous.attempts : 1) + 1,
-            passed: result.score >= 70 || Boolean(previous && previous.passed)
+            attempts: (previous ? previous.attempts : 0) + 1,
+            passed: passed,
+            passedAt: (previous && previous.passedAt) || (passed ? new Date().toISOString() : '')
         };
+    }
+
+
+    /* ================= مراجعة الأخطاء ================= */
+    function mistakeItems() {
+        var items = [];
+        var examsById = {};
+        LEVELS.forEach(function (level) {
+            var exam = EXAMS[level.n];
+            if (exam) exam.mcq.forEach(function (q) { examsById[q.id] = { q: q, where: 'امتحان المستوى ' + ar(level.n) }; });
+        });
+        FINAL_EXAM.mcq.forEach(function (q) { examsById[q.id] = { q: q, where: 'الامتحان النهائي' }; });
+
+        Object.keys(store.mistakes || {}).forEach(function (key) {
+            if (key.indexOf('quiz-') === 0) {
+                var parts = key.split('-');
+                var levelNumber = Number(parts[1]);
+                var index = Number(parts[2]);
+                var content = LESSON_CONTENT[levelNumber + '-' + index];
+                if (!content || !content.quiz) return;
+                items.push({
+                    where: 'كويز المستوى ' + ar(levelNumber),
+                    q: content.quiz.q,
+                    answer: content.quiz.options[content.quiz.answer],
+                    why: content.quiz.why
+                });
+                return;
+            }
+            var entry = examsById[key];
+            if (!entry) return;
+            items.push({
+                where: entry.where,
+                q: entry.q.q,
+                answer: entry.q.options[entry.q.answer],
+                why: entry.q.why
+            });
+        });
+        return items;
+    }
+
+    function viewReview() {
+        var items = mistakeItems();
+        var body = items.length ? items.map(function (item, index) {
+            return '<div class="card" style="margin-top:10px"><div class="sm">' + esc(item.where) + '</div>' +
+                '<b style="font-size:14px">' + esc(item.q) + '</b>' +
+                '<p class="sm" style="margin-top:6px"><b>الإجابة الصح:</b> ' + esc(item.answer) + '</p>' +
+                '<p class="sm">' + esc(item.why) + '</p></div>';
+        }).join('') : '<p class="sm">مفيش أسئلة غلطت فيها لحد دلوقتي. أول ما تغلط في كويز أو امتحان، السؤال هيظهر هنا مع الإجابة الصح.</p>';
+
+        return '<button class="back" data-go="/">‹ الرئيسية</button>' +
+            '<h1 style="font-size:22px;font-weight:900;margin-bottom:4px">راجع الأخطاء</h1>' +
+            '<p class="sm">الأسئلة اللي غلطت فيها في الكويزات والامتحانات، مع الإجابة الصح والسبب.</p>' +
+            '<h2 class="sec">عندك ' + ar(items.length) + ' سؤال</h2>' + body;
+    }
+
+    /* ================= الإعدادات ================= */
+    function viewSettings() {
+        var state = {};
+        try { state = JSON.parse(localStorage.getItem(STORE_KEY) || '{}') || {}; } catch (error) { state = {}; }
+        var entries = Object.keys(state.reports || {}).length + Object.keys(state.exams || {}).length;
+        return '<button class="back" data-go="/">‹ الرئيسية</button>' +
+            '<h1 style="font-size:22px;font-weight:900;margin-bottom:4px">الإعدادات</h1>' +
+            '<div class="card" style="margin-top:10px"><div class="sm">إصدار التطبيق</div><b>' + esc(APP_VERSION) + '</b>' +
+            '<p class="sm" style="margin-top:6px">التطبيق شغال أوفلاين بالكامل. تقدمك محفوظ على الجهاز ده بس (' + ar(entries) + ' عنصر محفوظ).</p></div>' +
+            '<div class="card" style="margin-top:12px"><b>تصدير التقدم</b>' +
+            '<p class="sm" style="margin-top:6px">انسخ النص ده واحفظه في أي مكان، وتقدر ترجعه على جهاز تاني.</p>' +
+            '<textarea class="inp" id="set-export" dir="ltr" readonly rows="4">' + esc(JSON.stringify(state)) + '</textarea>' +
+            '<div class="btn-row"><button class="btn secondary" id="set-copy" data-tap>حدد الكل</button></div></div>' +
+            '<div class="card" style="margin-top:12px"><b>استيراد تقدم</b>' +
+            '<p class="sm" style="margin-top:6px">الصق النص اللي صدّرته، وهيحل محل التقدم الحالي.</p>' +
+            '<textarea class="inp" id="set-import" dir="ltr" rows="4" placeholder="{...}"></textarea>' +
+            '<div class="btn-row"><button class="btn secondary" id="set-load" data-tap>استورد</button></div>' +
+            '<p class="sm" id="set-msg" role="status" aria-live="polite"></p></div>' +
+            '<div class="card" style="margin-top:12px"><b>تصفير التقدم</b>' +
+            '<p class="sm" style="margin-top:6px">بيمسح كل حاجة: التقارير، الدرجات، الشهادة. مفيش رجوع بعد التأكيد.</p>' +
+            '<div class="btn-row"><button class="btn secondary" id="set-reset" data-tap>صفّر التقدم</button></div>' +
+            '<div id="set-reset-box"></div></div>';
+    }
+
+    function bindSettings() {
+        var copy = document.getElementById('set-copy');
+        var load = document.getElementById('set-load');
+        var reset = document.getElementById('set-reset');
+        var message = document.getElementById('set-msg');
+
+        if (copy) copy.addEventListener('click', function () {
+            var box = document.getElementById('set-export');
+            box.focus();
+            box.select();
+            try { document.execCommand('copy'); message.textContent = 'النص اتنسخ. احفظه في مكان آمن.'; }
+            catch (error) { message.textContent = 'انسخ النص يدوي، هو متحدد على الشاشة.'; }
+        });
+
+        if (load) load.addEventListener('click', function () {
+            var raw = (document.getElementById('set-import').value || '').trim();
+            if (!raw) { message.textContent = 'الصق النص الأول.'; return; }
+            try {
+                var parsed = JSON.parse(raw);
+                if (!parsed || typeof parsed !== 'object' || (!parsed.exams && !parsed.reports && !parsed.read)) {
+                    message.textContent = 'النص ده مش تقدم صالح للتطبيق.';
+                    return;
+                }
+                store = loadStoreFrom(parsed);
+                saveStore();
+                message.textContent = 'اتستورد. التقدم بقى زي النص اللي لصقته.';
+                render();
+            } catch (error) {
+                message.textContent = 'النص مش JSON صالح.';
+            }
+        });
+
+        if (reset) reset.addEventListener('click', function () {
+            var box = document.getElementById('set-reset-box');
+            box.innerHTML = '<div class="card" style="margin-top:10px;border-color:#E0B4B4"><b>متأكد؟</b>' +
+                '<p class="sm" style="margin-top:6px">ده هيمسح كل تقدمك نهائي.</p>' +
+                '<div class="btn-row"><button class="btn" id="set-reset-yes" data-tap>أيوه، صفّر</button>' +
+                '<button class="btn secondary" id="set-reset-no" data-tap>لا، رجعني</button></div></div>';
+            document.getElementById('set-reset-yes').addEventListener('click', function () {
+                store = { reports: {}, exams: {}, name: '', read: {}, practice: {}, quiz: {}, mistakes: {} };
+                examState = {};
+                saveStore();
+                saveExamState();
+                render();
+                toast('اتصفّر التقدم');
+            });
+            document.getElementById('set-reset-no').addEventListener('click', function () {
+                box.innerHTML = '';
+            });
+        });
+    }
+
+    function loadStoreFrom(parsed) {
+        return {
+            reports: parsed.reports || {},
+            exams: parsed.exams || {},
+            name: parsed.name || '',
+            read: parsed.read || {},
+            practice: parsed.practice || {},
+            quiz: parsed.quiz || {},
+            mistakes: parsed.mistakes || {}
+        };
+    }
+
+    /* ================= صورة الشهادة والبورتفوليو ================= */
+    function certificateImage() {
+        var canvas = document.createElement('canvas');
+        canvas.width = 1200;
+        canvas.height = 850;
+        var ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#EEF3F4';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.fillStyle = '#0F2A33';
+        ctx.fillRect(40, 40, canvas.width - 80, canvas.height - 80);
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillRect(70, 70, canvas.width - 140, canvas.height - 140);
+
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#1F6F78';
+        ctx.font = 'bold 34px Cairo, sans-serif';
+        ctx.fillText('تدريب التستنج: من الصفر لشغل', canvas.width / 2, 190);
+        ctx.fillStyle = '#0F2A33';
+        ctx.font = 'bold 56px Cairo, sans-serif';
+        ctx.fillText('شهادة إتمام', canvas.width / 2, 275);
+
+        ctx.font = '28px Cairo, sans-serif';
+        ctx.fillStyle = '#4A6A70';
+        ctx.fillText('بتشهد المنصة إن', canvas.width / 2, 350);
+        ctx.fillStyle = '#0F2A33';
+        ctx.font = 'bold 52px Cairo, sans-serif';
+        ctx.fillText(store.name || '', canvas.width / 2, 430);
+
+        ctx.font = '26px Cairo, sans-serif';
+        ctx.fillStyle = '#4A6A70';
+        ctx.fillText('أتمّ بنجاح ١٠ مستويات في اختبار البرمجيات', canvas.width / 2, 500);
+
+        var final = store.exams['final'];
+        ctx.fillStyle = '#1F6F78';
+        ctx.font = 'bold 40px Cairo, sans-serif';
+        ctx.fillText((final ? ar(final.best) : '—') + ' من ' + ar(100), canvas.width / 2, 600);
+        ctx.font = '22px Cairo, sans-serif';
+        ctx.fillStyle = '#4A6A70';
+        ctx.fillText('الدرجة', canvas.width / 2, 640);
+        ctx.fillText(final ? formatDate(final.passedAt) : '—', canvas.width / 2, 700);
+
+        ctx.beginPath();
+        ctx.arc(canvas.width / 2, 762, 32, 0, Math.PI * 2);
+        ctx.fillStyle = '#1F6F78';
+        ctx.fill();
+        ctx.strokeStyle = '#FFC400';
+        ctx.lineWidth = 6;
+        ctx.beginPath();
+        ctx.moveTo(canvas.width / 2 - 13, 762);
+        ctx.lineTo(canvas.width / 2 - 2, 775);
+        ctx.lineTo(canvas.width / 2 + 15, 749);
+        ctx.stroke();
+
+        return canvas.toDataURL('image/png');
+    }
+
+    function portfolioHtml() {
+        var entries = portfolioEntries();
+        var rows = entries.map(function (entry) {
+            return '<li><b>' + esc(entry.title) + '</b><br><span>' + esc(entry.kind) + ' · ' + esc(entry.detail) + '</span></li>';
+        }).join('');
+        var final = store.exams['final'];
+        return '<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8">' +
+            '<title>البورتفوليو — ' + esc(store.name || '') + '</title>' +
+            '<body style="font-family:sans-serif;padding:24px;line-height:1.9">' +
+            '<h1>بورتفوليو ' + esc(store.name || 'متدرب') + '</h1>' +
+            '<p>تدريب التستنج: من الصفر لشغل — ' + ar(10) + ' مستويات' +
+            (final && final.passed ? ' · الامتحان النهائي ' + ar(final.best) + ' من ' + ar(100) : '') + '</p>' +
+            '<h2>الشغل المقبول (' + ar(entries.length) + ')</h2><ul>' + rows + '</ul>' +
+            '</body></html>';
     }
 
     /* ================= الشهادة ================= */
@@ -641,7 +1018,7 @@
             '<div class="small">أتمّ بنجاح ' + ar(10) + ' مستويات في اختبار البرمجيات</div>' +
             '<div class="foot"><div><div class="grade-big">' + (final ? ar(final.best) + ' من ' + ar(100) : '—') + '</div>الدرجة</div>' +
             seal +
-            '<div><div class="grade-big" style="font-size:15px">' + (passed ? '٢٠٢٦/١٢/١٩' : '—') + '</div>التاريخ</div></div>' +
+            '<div><div class="grade-big" style="font-size:15px">' + (passed ? formatDate(final && final.passedAt) : '—') + '</div>التاريخ</div></div>' +
             '</div></div>' +
             (passed ? '<div class="confetti">' + confetti + '</div>' : '<div class="lockpill">' + ICONS.lock + ' مقفولة</div>') +
             '</div>';
@@ -654,38 +1031,83 @@
             '<div class="card empty"><span class="ico">' + ICONS.chart + '</span><div><b>مشروع التخرج</b><span>المستوى ' + ar(10) + '</span></div></div>' +
             '</div>';
 
+        if (passed && !studentName) {
+            return '<h1 style="font-size:22px;font-weight:900;margin-bottom:4px">مبروك، شهادتك جاهزة</h1>' +
+                '<p class="sm">اكتب اسمك زي ما تحب يظهر على الشهادة، وبعدها تفتح وتقدر تحفظها صورة.</p>' +
+                '<div class="card" style="margin-top:14px"><div class="field" style="margin:0">' +
+                '<label for="cert-name">الاسم على الشهادة</label>' +
+                '<input class="inp" id="cert-name" dir="auto" value="" placeholder="اكتب اسمك" autocomplete="name">' +
+                '<p class="sm" id="cert-msg" role="status" aria-live="polite"></p></div>' +
+                '<div class="btn-row"><button class="btn" id="cert-save" data-tap>احفظ الاسم وافتح الشهادة</button></div></div>';
+        }
+
         return '<h1 style="font-size:22px;font-weight:900;margin-bottom:4px">' + (passed ? 'مبروك، شهادتك جاهزة' : 'شهادتك في الانتظار') + '</h1>' +
             '<p class="sm">' + (passed ? 'تقدر تعرضها مع البورتفوليو في التقديم.' : 'بتتفتح لما تعدّي الامتحان النهائي بدرجة ' + ar(70) + '٪ أو أكتر.') + '</p>' +
             cert +
             '<div class="card" style="margin-top:14px"><div class="field" style="margin:0"><label for="cert-name">الاسم على الشهادة</label>' +
-            '<input class="inp" id="cert-name" dir="auto" value="' + esc(studentName) + '" placeholder="اكتب اسمك"></div>' +
-            '<div class="btn-row"><button class="btn secondary" id="cert-save" data-tap>احفظ الاسم</button></div></div>' +
+            '<input class="inp" id="cert-name" dir="auto" value="' + esc(studentName) + '" placeholder="اكتب اسمك" autocomplete="name"></div>' +
+            '<div class="btn-row"><button class="btn secondary" id="cert-save" data-tap>احفظ الاسم</button></div>' +
+            '<p class="sm" id="cert-msg" role="status" aria-live="polite"></p></div>' +
             portfolio +
-            '<div class="btn-row"><button class="btn" ' + (passed ? 'data-go="/portfolio"' : 'disabled') + ' data-tap>شارك البورتفوليو</button></div>';
+            (passed ? '<div class="btn-row"><button class="btn" id="cert-image" data-tap>احفظ الشهادة صورة</button>' +
+                '<button class="btn secondary" id="cert-share" data-tap>شارك الشهادة</button></div>' +
+                '<div class="btn-row"><button class="btn secondary" id="pf-share" data-tap>شارك البورتفوليو</button></div>' : '');
     }
 
     /* ================= البورتفوليو ================= */
+    function portfolioEntries() {
+        var entries = [];
+        BUGS.forEach(function (bug) {
+            var report = store.reports[bug.id];
+            if (report && report.score >= 70) {
+                entries.push({
+                    kind: 'تقرير عيب',
+                    title: report.title || bug.titleExample,
+                    detail: 'الشدة: ' + (report.severity || '—') + ' · الدرجة ' + ar(report.score) + ' من ' + ar(100)
+                });
+            }
+        });
+        LEVELS.forEach(function (level) {
+            var practice = store.practice['level-' + level.n];
+            if (practice && practice.score >= 70) {
+                entries.push({
+                    kind: 'تمرين المستوى ' + ar(level.n),
+                    title: level.title,
+                    detail: 'الدرجة ' + ar(practice.score) + ' من ' + ar(100) + (practice.at ? ' · ' + formatDate(practice.at) : '')
+                });
+            }
+        });
+        return entries;
+    }
+
     function viewPortfolio() {
-        var saved = BUGS.filter(function (bug) { return store.reports[bug.id]; });
+        var entries = portfolioEntries();
         var final = store.exams['final'];
         var passed = Boolean(final && final.passed);
 
-        var items = saved.length ? saved.map(function (bug, index) {
-            var report = store.reports[bug.id];
+        var items = entries.length ? entries.map(function (entry) {
             return '<div class="card" style="margin-bottom:10px;display:flex;gap:12px;align-items:center">' +
                 '<span class="ico" style="background:#E1F3E8">' + ICONS.check + '</span>' +
-                '<div><b style="font-size:14px">' + esc(report.title || bug.titleExample) + '</b>' +
-                '<span class="sm" style="display:block">الشدة: ' + esc(report.severity || '—') + ' · الدرجة ' + ar(report.score) + ' من ' + ar(100) + '</span></div></div>';
-        }).join('') : '<p class="sm">لسه مفيش تقارير. أول تقرير مقبول من تمرين «دفتر» بيظهر هنا.</p>';
+                '<div><b style="font-size:14px">' + esc(entry.title) + '</b>' +
+                '<span class="sm" style="display:block">' + esc(entry.kind) + ' · ' + esc(entry.detail) + '</span></div></div>';
+        }).join('') : '<p class="sm">لسه مفيش شغل مقبول. أول تقرير عيب أو تمرين بيعدّي ٧٠٪ بيظهر هنا لوحده.</p>';
 
         return '<button class="back" data-go="/certificate">‹ الشهادة</button>' +
             '<h1 style="font-size:22px;font-weight:900;margin-bottom:4px">البورتفوليو</h1>' +
-            '<p class="sm">' + (passed ? 'البورتفوليو مفتوح.' : 'مقفول لحد الامتحان النهائي، لكن شغلك بيتجمع من دلوقتي.') + '</p>' +
-            '<h2 class="sec">تقارير العيوب</h2>' + items;
+            '<p class="sm">' + (store.name ? 'باسم: ' + esc(store.name) + '. ' : '') + (passed ? 'البورتفوليو مفتوح.' : 'مقفول للعرض لحد الامتحان النهائي، لكن شغلك بيتجمع من دلوقتي.') + '</p>' +
+            '<h2 class="sec">شغل مقبول (' + ar(entries.length) + ')</h2>' + items;
     }
 
     /* ================= التشغيل ================= */
-    var ROUTES = { '/': viewHome, '/map': viewMap, '/exams': viewExams, '/certificate': viewCertificate, '/portfolio': viewPortfolio };
+    var ROUTES = {
+        '/': viewHome,
+        '/map': viewMap,
+        '/exams': viewExams,
+        '/certificate': viewCertificate,
+        '/portfolio': viewPortfolio,
+        '/review': viewReview,
+        '/settings': viewSettings
+    };
 
     function viewLesson(levelNumber, index) {
         var level = LEVELS[levelNumber - 1];
@@ -732,21 +1154,74 @@
     ];
     var bubbleIndex = 0;
 
+    function notFoundScreen() {
+        return '<button class="back" data-go="/">‹ الرئيسية</button>' +
+            '<div class="card" style="margin-top:12px"><b style="font-size:16px">مش لاقي الصفحة دي</b>' +
+            '<p class="sm" style="margin-top:6px">الرابط اللي فتحته مش موجود في التطبيق.</p>' +
+            '<div class="btn-row"><button class="btn" data-go="/">رجّعني للرئيسية</button></div></div>';
+    }
+
+    function errorScreen() {
+        return '<div class="card" style="margin-top:12px"><b style="font-size:16px">حصلت مشكلة في العرض</b>' +
+            '<p class="sm" style="margin-top:6px">ارجع للرئيسية وكمّل. تقدمك المحفوظ مش هيتأثر.</p>' +
+            '<div class="btn-row"><button class="btn" data-go="/">رجّعني للرئيسية</button></div></div>';
+    }
+
+    function allLevelExamsPassed() {
+        return LEVELS.every(function (level) {
+            var result = store.exams['level-' + level.n];
+            return Boolean(result && result.passed);
+        });
+    }
+
+    function finalLockedScreen() {
+        return '<button class="back" data-go="/exams">‹ الامتحانات</button>' +
+            '<div class="card" style="margin-top:12px"><b style="font-size:16px">الامتحان النهائي لسه مقفول</b>' +
+            '<p class="sm" style="margin-top:6px">عدّي امتحان كل مستوى من العشرة الأول، وبعدها الامتحان النهائي بيفتح.</p>' +
+            '<div class="btn-row"><button class="btn" data-go="/map">روح للطريق</button></div></div>';
+    }
+
+    function resolveView(path) {
+        if (path === '/level') return viewLevel(currentLevelNumber());
+        if (path === '/exam/final') return allLevelExamsPassed() ? viewExam(FINAL_EXAM) : finalLockedScreen();
+        if (path.indexOf('/exam/level-') === 0) {
+            var examNumber = Number(path.replace('/exam/level-', ''));
+            if (isNaN(examNumber) || examNumber < 1 || examNumber > LEVELS.length || !EXAMS[examNumber]) return notFoundScreen();
+            if (!levelUnlocked(examNumber)) return viewLevel(examNumber);
+            return viewExam(EXAMS[examNumber]);
+        }
+        if (path.indexOf('/level/') === 0) {
+            var levelNumber = Number(path.split('/')[2]);
+            if (isNaN(levelNumber) || levelNumber < 1 || levelNumber > LEVELS.length) return notFoundScreen();
+            return viewLevel(levelNumber);
+        }
+        if (path.indexOf('/lesson/') === 0) {
+            var parts = path.split('/');
+            var lessonLevel = Number(parts[2]);
+            var lessonIndex = Number(parts[3]);
+            if (isNaN(lessonLevel) || lessonLevel < 1 || lessonLevel > LEVELS.length) return notFoundScreen();
+            if (!levelUnlocked(lessonLevel)) return viewLevel(lessonLevel);
+            if (isNaN(lessonIndex) || lessonIndex < 0 || lessonIndex >= LEVELS[lessonLevel - 1].lessons.length) return notFoundScreen();
+            return viewLesson(lessonLevel, lessonIndex);
+        }
+        return ROUTES[path] ? ROUTES[path]() : notFoundScreen();
+    }
+
     function render() {
         var path = currentPath();
         var view;
-        if (path === '/exam/final') view = viewExam(FINAL_EXAM);
-        else if (path.indexOf('/exam/level-') === 0) view = viewExam(EXAMS[Number(path.replace('/exam/level-', ''))]);
-        else if (path.indexOf('/level/') === 0) view = viewLevel(Number(path.split('/')[2]));
-        else if (path.indexOf('/lesson/') === 0) {
-            var parts = path.split('/');
-            view = viewLesson(Number(parts[2]), Number(parts[3]));
-        } else view = ROUTES[path] ? ROUTES[path]() : viewHome();
+        try {
+            view = resolveView(path);
+        } catch (error) {
+            view = errorScreen();
+        }
 
-        var html = typeof view === 'string' ? view : view.html;
+        var html = typeof view === 'string' ? view : (view && view.html) || '';
         var viewEl = document.getElementById('view');
-        viewEl.innerHTML = '<div class="screen">' + html + '</div>';
-        if (view && view.bind) view.bind();
+        viewEl.innerHTML = '<div class="screen">' +
+            (storageOK ? '' : '<div class="warnbar" role="status">التقدم مش بيتحفظ على الجهاز ده. جرّب تفتح التطبيق تاني، ولو المشكلة فضلت وفّر مساحة على الموبايل.</div>') +
+            html + '</div>';
+        try { if (view && view.bind) view.bind(); } catch (error) { /* binding errors must not blank the screen */ }
 
         renderTabs(path);
         updateRing();
@@ -766,9 +1241,21 @@
         }
         var goers = document.querySelectorAll('[data-go]');
         for (var j = 0; j < goers.length; j += 1) {
-            goers[j].addEventListener('click', function (event) {
+            var goer = goers[j];
+            goer.addEventListener('click', function (event) {
                 go(event.currentTarget.getAttribute('data-go'));
             });
+            var tag = goer.tagName.toLowerCase();
+            if (tag !== 'button' && tag !== 'a') {
+                goer.setAttribute('role', 'button');
+                if (!goer.hasAttribute('tabindex')) goer.setAttribute('tabindex', '0');
+                goer.addEventListener('keydown', function (event) {
+                    if (event.key === 'Enter' || event.key === ' ' || event.key === 'Spacebar') {
+                        event.preventDefault();
+                        go(event.currentTarget.getAttribute('data-go'));
+                    }
+                });
+            }
         }
         var coach = document.getElementById('coach');
         if (coach) coach.addEventListener('click', function () {
@@ -804,9 +1291,64 @@
         }
         var certSave = document.getElementById('cert-save');
         if (certSave) certSave.addEventListener('click', function () {
-            store.name = document.getElementById('cert-name').value.trim();
+            var input = document.getElementById('cert-name');
+            var value = (input.value || '').trim();
+            var message = document.getElementById('cert-msg');
+            if (value.length < 3) {
+                if (message) message.textContent = 'اكتب اسم من ٣ حروف على الأقل.';
+                return;
+            }
+            store.name = value;
             saveStore();
             render();
+        });
+
+        var certImage = document.getElementById('cert-image');
+        if (certImage) certImage.addEventListener('click', function () {
+            var message = document.getElementById('cert-msg');
+            try {
+                var dataUrl = certificateImage();
+                if (window.AndroidShare && AndroidShare.shareImage) {
+                    AndroidShare.shareImage(dataUrl.split(',')[1], 'شهادة-تدريب-التستنج.png');
+                    if (message) message.textContent = 'جهزنا الصورة، اختار من القائمة فين تحفظها.';
+                } else {
+                    var link = document.createElement('a');
+                    link.href = dataUrl;
+                    link.download = 'certificate.png';
+                    link.click();
+                    if (message) message.textContent = 'الصورة اتحفظت.';
+                }
+            } catch (error) {
+                if (message) message.textContent = 'مش قادر أعمل الصورة على الجهاز ده.';
+            }
+        });
+
+        var certShare = document.getElementById('cert-share');
+        if (certShare) certShare.addEventListener('click', function () {
+            var message = document.getElementById('cert-msg');
+            var final = store.exams['final'];
+            var text = 'خلصت ' + ar(10) + ' مستويات في «تدريب التستنج: من الصفر لشغل»' +
+                (final ? ' بدرجة ' + ar(final.best) + ' من ' + ar(100) : '') +
+                (store.name ? ' — ' + store.name : '');
+            if (window.AndroidShare && AndroidShare.shareText) {
+                AndroidShare.shareText(text, 'شهادة-تدريب-التستنج.txt', 'text/plain');
+                if (message) message.textContent = 'جهزنا الشهادة للمشاركة.';
+            } else if (navigator.share) {
+                navigator.share({ text: text });
+            } else if (message) {
+                message.textContent = 'المشاركة مش متاحة على الجهاز ده.';
+            }
+        });
+
+        var pfShare = document.getElementById('pf-share');
+        if (pfShare) pfShare.addEventListener('click', function () {
+            var message = document.getElementById('cert-msg');
+            if (window.AndroidShare && AndroidShare.shareText) {
+                AndroidShare.shareText(portfolioHtml(), 'البورتفوليو.html', 'text/html');
+                if (message) message.textContent = 'جهزنا البورتفوليو للمشاركة.';
+            } else if (message) {
+                message.textContent = 'المشاركة مش متاحة على الجهاز ده.';
+            }
         });
         var submit = document.getElementById('exam-submit');
         if (submit) submit.addEventListener('click', function () {
@@ -817,7 +1359,8 @@
         if (retry) retry.addEventListener('click', function () {
             var exam = activeExam();
             var state = examStore(exam);
-            state.answers = {}; state.written = {}; state.result = null;
+            state.answers = {}; state.written = {}; state.result = null; state.order = null;
+            saveExamState();
             render();
         });
         var opts = document.querySelectorAll('.opt');
@@ -838,6 +1381,7 @@
                 if (exam) examStore(exam).written[event.target.getAttribute('data-w')] = event.target.value;
             });
         }
+        if (currentPath() === '/settings') bindSettings();
         bindExercise();
         if (currentPath().indexOf('/level/') === 0 && PRACTICES[Number(currentPath().split('/')[2])] && PRACTICES[Number(currentPath().split('/')[2])].type === 'app') bindMiniApp();
         bindLesson();
@@ -863,11 +1407,9 @@
                 var el = document.getElementById('p-' + field.key);
                 return el ? el.value : '';
             }).join('\n');
-            var matched = [], missed = [];
-            practice.rubric.forEach(function (item) {
-                if (conceptMatch(text, item.any)) matched.push(item.label);
-                else missed.push(item.label);
-            });
+            var graded = scoreAnswer(practice.rubric, practice.need, text);
+            var matched = graded.matched;
+            var missed = graded.missed;
             var score = Math.round((matched.length / practice.rubric.length) * 100);
             store.practice['level-' + n] = { score: score, at: new Date().toISOString() };
             saveStore();
@@ -909,6 +1451,10 @@
                     else if (idx === chosen) quizButtons[j].classList.add('wrong');
                 }
                 document.getElementById('qres').innerHTML = '<div class="why">' + (correct ? 'صح. ' : 'لأ. ') + esc(content.quiz.why) + '</div>';
+                store.quiz[levelNumber + '-' + index] = { correct: correct, at: new Date().toISOString() };
+                if (!correct) store.mistakes['quiz-' + levelNumber + '-' + index] = true;
+                else delete store.mistakes['quiz-' + levelNumber + '-' + index];
+                saveStore();
                 answered = true;
             });
         }

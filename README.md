@@ -1,70 +1,66 @@
 # تدريب التستنج — السورس
 
 تطبيق أندرويد تعليمي عربي (لهجة مصرية) لتعليم software testing من الصفر:
-10 مستويات، كل مستوى فيه دروس شرح + تمرين + امتحان، وامتحان نهائي، وشهادة وبورتفوليو.
-الواجهة HTML/CSS/JS جوه WebView، والتقدم بيتحفظ على الجهاز (localStorage).
+10 مستويات، كل مستوى فيه دروس شرح + كويز لكل درس + تمرين + امتحان، وبعدهم امتحان نهائي وشهادة وبورتفوليو.
+الواجهة HTML/CSS/JS جوه WebView، والتقدم في `localStorage`.
 
-**مفيش أي اتصال بالنت ولا بأي موديل ذكاء اصطناعي.** التطبيق بيطلب صفر أذونات،
-والتصحيح كله كود محلي شغال أوفلاين.
+**مفيش أي اتصال بالنت ولا بأي موديل ذكاء اصطناعي، والتطبيق بيطلب صفر أذونات.** التصحيح كله كود محلي شغال أوفلاين.
 
 ## المجلدات
 
 ```
-src/                     واجهة التطبيق (تتحط في assets وقت البناء)
+src/                     واجهة التطبيق (بتتحط في assets وقت البناء)
   index.html             هيكل الصفحة
   style.css              التصميم
-  data.js                المستويات، أسئلة «دفتر» (التطبيق اللي فيه عيوب)، الامتحان النهائي
-  globals.js             حاويات المحتوى (LESSON_CONTENT / PRACTICES / EXAMS)
+  data.js                المستويات، تطبيق «دفتر» اللي فيه عيوب، امتحان المستوى الأول، الامتحان النهائي
+  globals.js             حاويات المحتوى + ربط تمرين وامتحان المستوى الأول
   lessons.js             دروس المستوى الأول
   level2.js … level10.js دروس وتمارين وامتحانات المستويات 2-10
-  grader.js              مصحح الصياغة (مرادفات + جذور + تسامح مطبعي) — كود بالكامل
-  app.js                 منطق التطبيق: الشاشات، التقدم، التصحيح، الشهادة
+  grader.js              مصحح الصياغة (مرادفات + جذور + تسامح مطبعي + تجاهل النفي)
+  app.js                 منطق التطبيق: الشاشات، التقدم، التصحيح، الشهادة، البورتفوليو، الإعدادات
   fonts/                 خط Cairo (woff2) مدمج عشان يشتغل أوفلاين
 android/
   AndroidManifest.xml    إعدادات التطبيق (من غير أي permission)
-  res/                   أيقونة وشاشة البداية
-  src/com/tadreeb/testing/MainActivity.java
-                         WebView بيعرض الملفات المحلية
+  res/                   أيقونة التطبيق
+  src/com/tadreeb/testing/
+    MainActivity.java    WebView + المشاركة (شارك الشهادة/البورتفوليو)
+    ShareProvider.java   مزوّد مشاركة الملفات من الكاش من غير صلاحيات
+tools/
+  validate-content.js    فحص المحتوى: عدد الدروس/التمارين/الامتحانات وتوزيع الاختيارات
+build.sh                 بناء APK من غير Android Studio
 ```
 
-## إزاي تبني APK من غير Android Studio
+## بناء APK
 
 محتاج JDK 17 و Android SDK (build-tools 34 و platform android-34).
 
 ```bash
-cd android
-BT=$ANDROID_HOME/build-tools/34.0.0
-PLATFORM=$ANDROID_HOME/platforms/android-34/android.jar
-
-cp ../src/*.html ../src/*.js ../src/*.css assets/
-cp ../src/fonts/*.woff2 assets/fonts/
-
-$BT/aapt2 compile --dir res -o build/res.zip
-$BT/aapt2 link -o build/base.apk -I $PLATFORM --manifest AndroidManifest.xml \
-  -A assets --java build/gen --min-sdk-version 24 --target-sdk-version 34 \
-  --version-code 12 --version-name 2.2 build/res.zip
-
-javac -encoding UTF-8 -source 8 -target 8 -bootclasspath $PLATFORM \
-  -d build/classes src/com/tadreeb/testing/MainActivity.java \
-  build/gen/com/tadreeb/testing/R.java
-
-$BT/d8 --release --lib $PLATFORM --min-api 24 --output build/dex $(find build/classes -name '*.class')
-(cd build/dex && zip -q -u ../base.apk classes.dex)
-$BT/zipalign -f -p 4 build/base.apk build/aligned.apk
-$BT/apksigner sign --ks مفتاحك.jks --out app.apk build/aligned.apk
+ANDROID_HOME=/path/to/Android/Sdk ./build.sh                      # APK غير موقّع
+ANDROID_HOME=/path/to/Android/Sdk KEYSTORE_PASS=... ./build.sh key.jks out.apk   # موقّع
 ```
 
 للتحديث على نفس الجهاز لازم نفس مفتاح التوقيع، وإلا لازم إلغاء تثبيت النسخة القديمة الأول.
+`targetSdkVersion` = 36 (شرط Google Play من أغسطس ٢٠٢٦)، و`minSdkVersion` = 24.
+
+## فحص المحتوى
+
+```bash
+node tools/validate-content.js
+```
+
+بيحمّل ملفات المحتوى في `vm` وبيطبع عدد الدروس/التمارين/الامتحانات لكل مستوى، وتوزيع مكان
+الإجابة الصح في الاختيارات، ونسبة إن الإجابة الصح هي الأطول، وبيفشل لو فيه تناقض
+(id متكرر، answer خارج المدى، need أكبر من عدد النقاط، محتوى درس ناقص).
 
 ## التصحيح (كود بالكامل، أوفلاين)
 
-`grader.js` بيطبّع النص العربي (همزات، تاء مربوطة، تشكيل)، بيشيل السوابق واللواحق
-(ال، و، ب، ها، ين…)، بيحوّل كل كلمة لجذرها، وبيطابق مع قاموس مرادفات لمفاهيم الاختبار.
-وفيه تسامح مطبعي: مسافة تعديل واحدة للكلمات القصيرة، واتنين للكلمات الطويلة،
-وتجميع الحروف المكررة، ومطابقة الكلمة الملزوقة.
+`grader.js` بيطبّع النص العربي (همزات، تاء مربوطة، تشكيل، أرقام عربية-هندية)، بيشيل السوابق
+واللواحق، بيحوّل كل كلمة لجذرها، وبيطابق مع قاموس مرادفات لمفاهيم الاختبار. فيه تسامح مطبعي
+(مسافة تعديل للكلمات القصيرة، واتنين للطويلة)، وتجميع الحروف المكررة، ومطابقة الكلمة الملزوقة،
+وبيتجاهل المفهوم لو جاء بعد نفي.
 
-كل نقطة في الـ rubric بتتحقق لو أي مرادف ليها موجود في الإجابة، والدرجة بتتحسب من عدد
-النقاط المحققة، والشاشة بتوريه النقاط اللي لقطها والناقصة + إجابة نموذجية.
+قواعد الدرجة: حد أدنى للكلام في كل خانة، وكل نقطة محتاجة سياق (٦ كلمات على الأقل لكل نقطة)
+عشان لصق قايمة مرادفات ما ياخدش درجة كاملة، والنجاح في الامتحان بيحتاج كمان حد أدنى في الجزء الكتابي.
 
 ## تعديل المحتوى
 
@@ -72,4 +68,10 @@ $BT/apksigner sign --ks مفتاحك.jks --out app.apk build/aligned.apk
   لو القسم فيه كود، حط `code: true` عشان يتعرض في بوكس LTR.
 - التمارين: `PRACTICES[N]` (حقول + rubric بكلمات/مرادفات).
 - الامتحانات: `EXAMS[N]` (mcq + written + rubric).
+- كل مستوى لازم يكون فيه في `data.js`: عناصر `kind:'practice'` و`kind:'exam'` جوه `lessons`.
 - أي مستوى جديد لازم يتضاف في `data.js` (LEVELS) وفي `index.html` (script tag).
+
+## ملاحظات
+
+- مفيش أي مفاتيح أو أسرار في السورس.
+- التصحيح المحلي تقديري؛ الشاشة بتوريه النقاط اللي اتقبلت والناقصة + الإجابة النموذجية.

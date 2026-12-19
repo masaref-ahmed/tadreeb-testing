@@ -1,0 +1,11 @@
+# مخرجات البناء
+android/build/
+android/assets/
+dist/
+*.apk
+*.idsig
+
+# مفاتيح التوقيع وكلماتها — عمرها ما تتضاف للريبو
+*.jks
+*.keystore
+keystore-pass.txt
