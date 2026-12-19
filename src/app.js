@@ -5,7 +5,7 @@
     /* ================= التخزين ================= */
     var STORE_KEY = 'qa.v2.state';
     var EXAM_STATE_KEY = 'qa.v2.examstate';
-    var APP_VERSION = '2.9';
+    var APP_VERSION = '2.10';
 
     function loadStore() {
         try {
@@ -355,6 +355,7 @@
 
     /* ================= المستوى الأول ================= */
     function levelUnlocked(n) {
+        if (OPEN_ALL) return true;
         if (n === 1) return true;
         var prev = store.exams['level-' + (n - 1)];
         return Boolean(prev && prev.passed);
@@ -425,7 +426,7 @@
         var level = LEVELS[n - 1];
         var practice = PRACTICES[n];
         var exam = EXAMS[n];
-        var examOpen = allReadFor(n) && practiceDone(n);
+        var examOpen = OPEN_ALL || (allReadFor(n) && practiceDone(n));
         var examResult = store.exams['level-' + n];
 
         var lessons = level.lessons.map(function (lesson, index) {
@@ -1028,6 +1029,7 @@
     function viewCertificate() {
         var final = store.exams['final'];
         var passed = Boolean(final && final.passed);
+        var showCert = passed || OPEN_ALL;
         var studentName = store.name || '';
         var found = foundBugs().length;
 
@@ -1045,7 +1047,7 @@
         }
 
         var cert = '<div class="certwrap">' +
-            '<div class="cert ' + (passed ? 'unlocked' : 'locked') + '"><div class="in">' +
+            '<div class="cert ' + (showCert ? 'unlocked' : 'locked') + '"><div class="in">' +
             '<div class="small">تدريب التستنج: من الصفر لشغل</div>' +
             '<div class="t">شهادة إتمام</div>' +
             '<div class="small">بتشهد المنصة إن</div>' +
@@ -1055,7 +1057,7 @@
             seal +
             '<div><div class="grade-big" style="font-size:15px">' + (passed ? formatDate(final && final.passedAt) : '—') + '</div>التاريخ</div></div>' +
             '</div></div>' +
-            (passed ? '<div class="confetti">' + confetti + '</div>' : '<div class="lockpill">' + ICONS.lock + ' مقفولة</div>') +
+            (passed ? '<div class="confetti">' + confetti + '</div>' : showCert ? '' : '<div class="lockpill">' + ICONS.lock + ' مقفولة</div>') +
             '</div>';
 
         var portfolio = '<h2 class="sec">البورتفوليو بتاعك</h2>' +
@@ -1066,9 +1068,9 @@
             '<div class="card empty"><span class="ico">' + ICONS.chart + '</span><div><b>مشروع التخرج</b><span>المستوى ' + ar(10) + '</span></div></div>' +
             '</div>';
 
-        if (passed && !studentName) {
-            return '<h1 style="font-size:22px;font-weight:900;margin-bottom:4px">مبروك، شهادتك جاهزة</h1>' +
-                '<p class="sm">اكتب اسمك زي ما تحب يظهر على الشهادة، وبعدها تفتح وتقدر تحفظها صورة.</p>' +
+        if (showCert && !studentName) {
+            return '<h1 style="font-size:22px;font-weight:900;margin-bottom:4px">' + (passed ? 'مبروك، شهادتك جاهزة' : 'شكل الشهادة') + '</h1>' +
+                '<p class="sm">' + (passed ? 'اكتب اسمك زي ما تحب يظهر على الشهادة، وبعدها تفتح وتقدر تحفظها صورة.' : 'اكتب اسمك وشوف الشهادة بشكلها النهائي. الشهادة الحقيقية بتتعتمد بعد الامتحان النهائي.') + '</p>' +
                 '<div class="card" style="margin-top:14px"><div class="field" style="margin:0">' +
                 '<label for="cert-name">الاسم على الشهادة</label>' +
                 '<input class="inp" id="cert-name" dir="auto" value="" placeholder="اكتب اسمك" autocomplete="name">' +
@@ -1076,15 +1078,15 @@
                 '<div class="btn-row"><button class="btn" id="cert-save" data-tap>احفظ الاسم وافتح الشهادة</button></div></div>';
         }
 
-        return '<h1 style="font-size:22px;font-weight:900;margin-bottom:4px">' + (passed ? 'مبروك، شهادتك جاهزة' : 'شهادتك في الانتظار') + '</h1>' +
-            '<p class="sm">' + (passed ? 'تقدر تعرضها مع البورتفوليو في التقديم.' : 'بتتفتح لما تعدّي الامتحان النهائي بدرجة ' + ar(70) + '٪ أو أكتر.') + '</p>' +
+        return '<h1 style="font-size:22px;font-weight:900;margin-bottom:4px">' + (passed ? 'مبروك، شهادتك جاهزة' : showCert ? 'شكل الشهادة' : 'شهادتك في الانتظار') + '</h1>' +
+            '<p class="sm">' + (passed ? 'تقدر تعرضها مع البورتفوليو في التقديم.' : showCert ? 'دي معاينة الشهادة بشكلها النهائي. الشهادة المعتمدة بتتفتح لما تعدّي الامتحان النهائي بدرجة ' + ar(70) + '٪ أو أكتر.' : 'بتتفتح لما تعدّي الامتحان النهائي بدرجة ' + ar(70) + '٪ أو أكتر.') + '</p>' +
             cert +
             '<div class="card" style="margin-top:14px"><div class="field" style="margin:0"><label for="cert-name">الاسم على الشهادة</label>' +
             '<input class="inp" id="cert-name" dir="auto" value="' + esc(studentName) + '" placeholder="اكتب اسمك" autocomplete="name"></div>' +
             '<div class="btn-row"><button class="btn secondary" id="cert-save" data-tap>احفظ الاسم</button></div>' +
             '<p class="sm" id="cert-msg" role="status" aria-live="polite"></p></div>' +
             portfolio +
-            (passed ? '<div class="btn-row"><button class="btn" id="cert-image" data-tap>احفظ الشهادة صورة</button>' +
+            (showCert ? '<div class="btn-row"><button class="btn" id="cert-image" data-tap>احفظ الشهادة صورة</button>' +
                 '<button class="btn secondary" id="cert-share" data-tap>شارك الشهادة</button></div>' +
                 '<div class="btn-row"><button class="btn secondary" id="pf-share" data-tap>شارك البورتفوليو</button></div>' : '');
     }
@@ -1283,7 +1285,7 @@
 
     function resolveView(path) {
         if (path === '/level') return viewLevel(currentLevelNumber());
-        if (path === '/exam/final') return allLevelExamsPassed() ? viewExam(FINAL_EXAM) : finalLockedScreen();
+        if (path === '/exam/final') return (OPEN_ALL || allLevelExamsPassed()) ? viewExam(FINAL_EXAM) : finalLockedScreen();
         if (path.indexOf('/exam/level-') === 0) {
             var examNumber = Number(path.replace('/exam/level-', ''));
             if (isNaN(examNumber) || examNumber < 1 || examNumber > LEVELS.length || !EXAMS[examNumber]) return notFoundScreen();
@@ -1392,7 +1394,7 @@
                 var lesson = LEVELS[levelNumber - 1].lessons[index];
                 if (lesson.kind === 'lesson') { go('/lesson/' + levelNumber + '/' + index); return; }
                 if (lesson.kind === 'exam') {
-                    if (allReadFor(levelNumber) && practiceDone(levelNumber)) go('/exam/level-' + levelNumber);
+                    if (OPEN_ALL || (allReadFor(levelNumber) && practiceDone(levelNumber))) go('/exam/level-' + levelNumber);
                     else toast('الامتحان بيفتح بعد الدروس والتمرين');
                     return;
                 }
