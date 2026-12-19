@@ -5,7 +5,7 @@
     /* ================= التخزين ================= */
     var STORE_KEY = 'qa.v2.state';
     var EXAM_STATE_KEY = 'qa.v2.examstate';
-    var APP_VERSION = '2.5';
+    var APP_VERSION = '2.6';
 
     function loadStore() {
         try {
@@ -20,10 +20,11 @@
                 quiz: (parsed && parsed.quiz) ? parsed.quiz : {},
                 mistakes: (parsed && parsed.mistakes) ? parsed.mistakes : {},
                 audio: (parsed && parsed.audio) ? parsed.audio : {},
+                lab: (parsed && parsed.lab) ? parsed.lab : {},
                 audioRate: (parsed && parsed.audioRate) ? parsed.audioRate : 1
             };
         } catch (error) {
-            return { reports: {}, exams: {}, name: '', read: {}, practice: {}, quiz: {}, mistakes: {}, audio: {}, audioRate: 1 };
+            return { reports: {}, exams: {}, name: '', read: {}, practice: {}, quiz: {}, mistakes: {}, audio: {}, audioRate: 1, lab: {} };
         }
     }
 
@@ -946,7 +947,8 @@
             quiz: parsed.quiz || {},
             mistakes: parsed.mistakes || {},
             audio: parsed.audio || {},
-            audioRate: parsed.audioRate || 1
+            audioRate: parsed.audioRate || 1,
+            lab: parsed.lab || {}
         };
     }
 
@@ -1142,6 +1144,17 @@
         '/settings': viewSettings
     };
 
+    /* تغليف كلمات النص في عناصر عشان الكلمة اللي بتتقرأ تتظلل لوحدها */
+    function wordSpans(text, from) {
+        var parts = String(text).split(/\s+/).filter(Boolean);
+        return {
+            html: parts.map(function (w, i) {
+                return '<span class="w" data-w="' + (from + i) + '">' + esc(w) + '</span>';
+            }).join(' '),
+            count: parts.length
+        };
+    }
+
     function viewLesson(levelNumber, index) {
         var level = LEVELS[levelNumber - 1];
         var lesson = level.lessons[index];
@@ -1157,11 +1170,25 @@
 
         var sections = content.sections.map(function (section, si) {
             var open = '<div class="ablock" data-sec="' + (si + audioBase) + '">';
-            var body = section.code
-                ? '<h3 class="lh">' + esc(section.h) + '</h3><pre class="code" dir="ltr">' + esc(section.p) + '</pre>'
-                : '<h3 class="lh">' + esc(section.h) + '</h3><p class="lp">' + esc(section.p) + '</p>';
+            var meta = clips ? clips[si + audioBase] : null;
+            var body;
+            if (meta && meta.words && !section.code) {
+                var head = wordSpans(section.h, 0);
+                var text = wordSpans(section.p, head.count);
+                body = '<h3 class="lh">' + head.html + '</h3><p class="lp">' + text.html + '</p>';
+            } else if (section.code) {
+                body = '<h3 class="lh">' + esc(section.h) + '</h3><pre class="code" dir="ltr">' + esc(section.p) + '</pre>';
+            } else {
+                body = '<h3 class="lh">' + esc(section.h) + '</h3><p class="lp">' + esc(section.p) + '</p>';
+            }
             return open + body + '</div>';
         }).join('');
+
+        var lab = '';
+        if (typeof LABS !== 'undefined' && LABS[levelNumber + '-' + index]) {
+            if (!labState || labState.key !== levelNumber + '-' + index) labReset(levelNumber + '-' + index);
+            lab = '<div class="ablock" id="lab">' + labHTML(levelNumber + '-' + index) + '</div>';
+        }
 
         var quiz = '<div class="quiz" id="quiz"><div class="qz">سؤال سريع: ' + esc(content.quiz.q) + '</div>' +
             quizOrder(levelNumber + '-' + index, content.quiz.options.length).map(function (i) {
@@ -1189,12 +1216,32 @@
             '<div class="lessonhead"><span class="pill">الدرس ' + ar(position) + ' من ' + ar(explain.length) + '</span>' +
             '<div class="dots">' + explain.map(function (item, i) { return '<i class="' + (i < position ? 'on' : '') + '"></i>'; }).join('') + '</div></div>' +
             player +
-            '<div class="ablock" data-sec="0"><h1 class="ltitle">' + esc(content.title) + '</h1>' +
-            '<p class="lead">' + esc(content.intro) + '</p></div>' +
+            '<div class="ablock" data-sec="0">' + (clips && clips[0] && clips[0].words
+                ? '<h1 class="ltitle">' + wordSpans(content.title, 0).html + '</h1><p class="lead">' + wordSpans(content.intro, wordSpans(content.title, 0).count).html + '</p>'
+                : '<h1 class="ltitle">' + esc(content.title) + '</h1><p class="lead">' + esc(content.intro) + '</p>') + '</div>' +
             sections +
-            '<div class="ablock example" data-sec="' + (audioBase + content.sections.length) + '"><b>' + esc(content.example.title) + '</b><p>' + esc(content.example.text) + '</p></div>' +
+            (function () {
+                var sec = audioBase + content.sections.length;
+                var meta = clips ? clips[sec] : null;
+                if (meta && meta.words) {
+                    var head = wordSpans(content.example.title, 0);
+                    var text = wordSpans(content.example.text, head.count);
+                    return '<div class="ablock example" data-sec="' + sec + '"><b>' + head.html + '</b><p>' + text.html + '</p></div>';
+                }
+                return '<div class="ablock example" data-sec="' + sec + '"><b>' + esc(content.example.title) + '</b><p>' + esc(content.example.text) + '</p></div>';
+            }()) +
+            lab +
             quiz +
-            '<div class="ablock summary" data-sec="' + (audioBase + content.sections.length + 1) + '"><b>الخلاصة:</b> ' + esc(content.summary) + '</div>' +
+            (function () {
+                var sec = audioBase + content.sections.length + 1;
+                var meta = clips ? clips[sec] : null;
+                if (meta && meta.words) {
+                    var head = wordSpans('الخلاصة:', 0);
+                    var text = wordSpans(content.summary, head.count);
+                    return '<div class="ablock summary" data-sec="' + sec + '"><b>' + head.html + '</b> ' + text.html + '</div>';
+                }
+                return '<div class="ablock summary" data-sec="' + sec + '"><b>الخلاصة:</b> ' + esc(content.summary) + '</div>';
+            }()) +
             '<div class="btn-row"><button class="btn" id="lesson-done" data-tap>' + (isLast ? 'خلصت الدرس، رجع للمستوى' : 'خلصت الدرس، اللي بعده') + '</button></div>';
     }
 
@@ -1281,7 +1328,15 @@
         renderTabs(path);
         updateRing();
         bindCommon();
+        syncTopbar();
         window.scrollTo(0, 0);
+    }
+
+    function syncTopbar() {
+        var bar = document.querySelector('.topbar');
+        if (!bar) return;
+        var h = Math.round(bar.getBoundingClientRect().height);
+        if (h > 0) document.documentElement.style.setProperty('--topbar-h', h + 'px');
     }
 
     function bindCommon() {
@@ -1484,13 +1539,241 @@
             '</ul><div class="summary" style="margin-top:12px"><b>إجابة نموذجية:</b><br>' + esc(practice.model) + '</div></div>';
     }
 
+    /* ================= المختبر الحي (تطبيق فيه عيوب) ================= */
+    var labState = null;
+    var labSeen = {};
+
+    function labDigits(text) {
+        return String(text == null ? '' : text)
+            .replace(/[\u0660-\u0669]/g, function (d) { return String(d.charCodeAt(0) - 0x0660); })
+            .replace(/[\u06F0-\u06F9]/g, function (d) { return String(d.charCodeAt(0) - 0x06F0); });
+    }
+
+    function labParse(raw) {
+        var t = labDigits(raw).trim();
+        if (!t) return { empty: true, value: 0, decimal: false };
+        t = t.replace(/\u066B/g, '.').replace(/,/g, '.').replace(/[^0-9.]/g, '');
+        var decimal = t.indexOf('.') >= 0;
+        var v = parseFloat(t);
+        if (isNaN(v)) return { empty: true, value: 0, decimal: decimal };
+        return { empty: false, value: v, decimal: decimal };
+    }
+
+    function labMoney(n) {
+        return ar(Math.round(Math.abs(n))) + ' جنيه';
+    }
+
+    function labBalanceText(n) {
+        var whole = Math.round(n * 100) / 100;
+        if (Math.abs(whole - Math.round(whole)) < 0.001) return ar(Math.round(Math.abs(whole))) + ' جنيه';
+        return ar(Math.floor(Math.abs(whole))) + '\u066B' + ar(Math.round((Math.abs(whole) % 1) * 10)) + ' جنيه';
+    }
+
+    function labReset(key) {
+        var cfg = LABS[key];
+        var saved = (store.lab || {})[key];
+        labState = {
+            key: key,
+            balance: cfg.balance,
+            rows: cfg.seed.map(function (row) { return { label: row.label, amount: row.amount }; }),
+            triggered: labSeen[key] || (labSeen[key] = {}),
+            found: {},
+            lastAt: 0,
+            msg: '',
+            msgKind: '',
+            panel: false,
+            note: '',
+            amount: ''
+        };
+        (saved && saved.found ? saved.found : []).forEach(function (id) { labState.found[id] = true; });
+    }
+
+    function labSave() {
+        store.lab[labState.key] = { found: Object.keys(labState.found) };
+        saveStore();
+    }
+
+    function labHTML(key) {
+        var cfg = LABS[key];
+        var foundCount = Object.keys(labState.found).length;
+        var rows = labState.rows.map(function (row) {
+            var amount = row.shown !== undefined ? row.shown : row.amount;
+            var cls = amount < 0 || row.label === 'تحويل' ? 'out' : 'in';
+            var shown = row.label === 'تحويل' ? '-' + labMoney(amount) : (amount < 0 ? '-' + labMoney(amount) : '+' + labMoney(amount));
+            return '<li class="labrow"><span>' + esc(row.label) + '</span><b class="' + cls + '">' + shown + '</b></li>';
+        }).join('');
+
+        var msg = labState.msg ? '<p class="labmsg ' + (labState.msgKind || '') + '">' + esc(labState.msg) + '</p>' : '';
+
+        var panel = '';
+        if (labState.panel) {
+            var chips = cfg.defects.map(function (d) {
+                var on = labState.found[d.id] ? ' on' : '';
+                return '<button type="button" class="labchip' + on + '" data-claim="' + d.id + '">' + esc(d.chip) + '</button>';
+            }).join('');
+            panel = '<div class="labsheet"><b>إيه اللي شفته؟</b>' +
+                '<div class="labchips">' + chips + '</div>' +
+                '<label class="sm" for="lab-note">أو اكتبه بكلامك</label>' +
+                '<textarea class="inp" id="lab-note" dir="auto" rows="2" placeholder="عملت إيه، حصل إيه، وإيه اللي كان المفروض يحصل">' + esc(labState.note || '') + '</textarea>' +
+                '<div class="btn-row"><button type="button" class="btn" id="lab-send" data-tap>ابعت</button>' +
+                '<button type="button" class="btn secondary" id="lab-close" data-tap>إلغاء</button></div></div>';
+        }
+
+        var foundList = '';
+        var foundIds = Object.keys(labState.found);
+        if (foundIds.length) {
+            foundList = '<ul class="labfound">' + cfg.defects.filter(function (d) { return labState.found[d.id]; }).map(function (d) {
+                return '<li><span class="ok">✓</span><p>' + esc(d.label) + '</p></li>';
+            }).join('') + '</ul>';
+        }
+
+        return '<div class="labcard">' +
+            '<div class="labhead"><div><b>' + esc(cfg.title) + '</b><p class="sm">' + esc(cfg.sub) + '</p></div>' +
+            '<div class="labbal"><span class="sm">الرصيد</span><b>' + (labState.balance < 0 ? '-' : '') + labBalanceText(labState.balance) + '</b></div></div>' +
+            '<div class="labform"><input class="inp" id="lab-amount" inputmode="decimal" dir="auto" placeholder="المبلغ" aria-label="المبلغ" value="' + esc(labState.amount || '') + '">' +
+            '<button type="button" class="btn" id="lab-transfer" data-tap>تحويل</button></div>' +
+            msg +
+            '<div class="lablisthead"><span class="sm">آخر العمليات</span><button type="button" class="lablink" id="lab-reset">إعادة ضبط</button></div>' +
+            '<ul class="lablist">' + rows + '</ul>' +
+            '<div class="labbar"><span class="sm">لقيت <b>' + ar(foundCount) + '</b> من ' + ar(cfg.defects.length) + '</span>' +
+            '<button type="button" class="btn secondary" id="lab-report" data-tap>لقيت عيب</button></div>' +
+            foundList + panel + '</div>';
+    }
+
+    function labRender() {
+        var box = document.getElementById('lab');
+        if (!box) return;
+        box.innerHTML = labHTML(labState.key);
+        labBindLab(labState.key);
+    }
+
+    function labClaim(id) {
+        var cfg = LABS[labState.key];
+        var defect = null;
+        cfg.defects.forEach(function (d) { if (d.id === id) defect = d; });
+        if (!defect) return;
+        if (labState.found[id]) {
+            labState.msg = 'العيب ده مسجّل عندك خلاص.';
+            labState.msgKind = 'warn';
+        } else if (!labState.triggered[id]) {
+            labState.msg = 'الحالة دي ما جربتهاش لسه في التطبيق. جرّبها الأول، ولو حصل نفس اللي وصفت، ابعت تاني.';
+            labState.msgKind = 'warn';
+        } else {
+            labState.found[id] = true;
+            labState.msg = 'أيوه، ده عيب حقيقي: ' + defect.label;
+            labState.msgKind = 'ok';
+            labSave();
+            if (Object.keys(labState.found).length === cfg.defects.length) {
+                labState.msg += ' لقيت الأربعة. ده بالظبط شغل التستنج: بتدوّر، وتوصّف، وتورّي إيه اللي حصل.';
+            }
+        }
+        labState.panel = true;
+        labRender();
+    }
+
+    function labClaimText() {
+        var note = (document.getElementById('lab-note') || {}).value || '';
+        labState.note = note;
+        var text = labDigits(note).toLowerCase();
+        if (!text.trim()) {
+            labState.msg = 'اكتب الأول إيه اللي شفته.';
+            labState.msgKind = 'warn';
+            labRender();
+            return;
+        }
+        if (/لون|شكل|خط|تصميم|زحمة|مش حلو/.test(text)) {
+            labState.msg = 'ده كلام عن الشكل مش عيب وظيفي. العيب الوظيفي بيتكتب: عملت إيه، حصل إيه، وإيه اللي كان المفروض يحصل.';
+            labState.msgKind = 'warn';
+            labState.panel = false;
+            labRender();
+            return;
+        }
+        var matched = null;
+        LABS[labState.key].defects.forEach(function (d) {
+            if (matched) return;
+            for (var i = 0; i < d.keywords.length; i += 1) {
+                if (text.indexOf(labDigits(d.keywords[i]).toLowerCase()) >= 0) { matched = d.id; return; }
+            }
+        });
+        if (!matched) {
+            labState.msg = 'مش لاقي العيب ده في التطبيق. جرّب تصفه بشكل تاني، أو اختار من القايمة.';
+            labState.msgKind = 'warn';
+            labRender();
+            return;
+        }
+        labClaim(matched);
+    }
+
+    function labTransfer() {
+        var input = document.getElementById('lab-amount');
+        var parsed = labParse(input ? input.value : '');
+        labState.amount = input ? input.value : '';
+        var now = Date.now();
+        /* كشف إن المتدرب جرب الحالة دي فعلاً */
+        if (labState.lastAt && now - labState.lastAt < 700) labState.triggered.double = true;
+        if (!parsed.empty && parsed.value > labState.balance) labState.triggered.over = true;
+        if (parsed.decimal && parsed.value !== Math.round(parsed.value)) labState.triggered.decimal = true;
+        if (parsed.empty || parsed.value === 0) labState.triggered.zero = true;
+        labState.lastAt = now;
+
+        /* التنفيذ زي ما هو: مفيش تحقق من المبلغ ولا من الرصيد ولا من الضغط المتكرر */
+        labState.balance = Math.round((labState.balance - parsed.value) * 100) / 100;
+        labState.rows.unshift({ label: 'تحويل', amount: parsed.value, shown: Math.round(parsed.value) });
+        labState.msg = 'تم التحويل ' + labMoney(parsed.value);
+        labState.msgKind = 'ok';
+        labState.panel = false;
+        labRender();
+    }
+
+    function labBindLab(key) {
+        var transfer = document.getElementById('lab-transfer');
+        if (transfer) transfer.addEventListener('click', labTransfer);
+        var amount = document.getElementById('lab-amount');
+        if (amount) {
+            amount.addEventListener('keydown', function (event) {
+                if (event.key === 'Enter') { event.preventDefault(); labTransfer(); }
+            });
+        }
+        var reset = document.getElementById('lab-reset');
+        if (reset) reset.addEventListener('click', function () {
+            var kept = labState.found;
+            labReset(key);
+            labState.found = kept;
+            labState.msg = 'رجعنا للحالة الأصلية. جرّب تاني.';
+            labState.msgKind = '';
+            labRender();
+        });
+        var report = document.getElementById('lab-report');
+        if (report) report.addEventListener('click', function () {
+            labState.panel = true;
+            labState.msg = '';
+            labRender();
+        });
+        var close = document.getElementById('lab-close');
+        if (close) close.addEventListener('click', function () {
+            labState.panel = false;
+            labRender();
+        });
+        var send = document.getElementById('lab-send');
+        if (send) send.addEventListener('click', labClaimText);
+        var chips = document.querySelectorAll('[data-claim]');
+        for (var i = 0; i < chips.length; i += 1) {
+            chips[i].addEventListener('click', function (event) {
+                labClaim(event.currentTarget.getAttribute('data-claim'));
+            });
+        }
+    }
+
     /* ================= الدروس المسموعة ================= */
     var audioEl = null;
     var audioNow = { key: null, clips: null, index: 0, playing: false };
 
     function stopAudio() {
         if (audioEl) audioEl.pause();
+        if (audioNow.raf) { cancelAnimationFrame(audioNow.raf); audioNow.raf = null; }
         audioNow.playing = false;
+        var lit = document.querySelectorAll('.w.on');
+        for (var w = 0; w < lit.length; w += 1) lit[w].classList.remove('on');
         var icon = document.getElementById('audio-icon');
         if (icon) icon.textContent = '\u25B6';
     }
@@ -1557,6 +1840,46 @@
             if (el) el.textContent = value;
         }
 
+        var lastWord = -1;
+
+        function clearWords() {
+            var on = document.querySelectorAll('.w.on');
+            for (var i = 0; i < on.length; i += 1) on[i].classList.remove('on');
+            lastWord = -1;
+        }
+
+        function highlightWord(sec, t) {
+            var meta = clips[sec];
+            if (!meta || !meta.words) return;
+            var idx = -1;
+            for (var i = 0; i < meta.words.length; i += 1) {
+                if (t >= meta.words[i][0] && t < meta.words[i][1]) { idx = i; break; }
+            }
+            if (idx === lastWord) return;
+            clearWords();
+            if (idx < 0) return;
+            var el = document.querySelector('.ablock[data-sec="' + sec + '"] .w[data-w="' + idx + '"]');
+            if (el) {
+                el.classList.add('on');
+                lastWord = idx;
+            }
+        }
+
+        function loop() {
+            if (!audioNow.playing) { audioNow.raf = null; return; }
+            highlightWord(audioNow.index, audioEl.currentTime || 0);
+            audioNow.raf = requestAnimationFrame(loop);
+        }
+
+        function startLoop() {
+            if (!audioNow.raf) audioNow.raf = requestAnimationFrame(loop);
+        }
+
+        function stopLoop() {
+            if (audioNow.raf) { cancelAnimationFrame(audioNow.raf); audioNow.raf = null; }
+            clearWords();
+        }
+
         function playSection(sec, fromTime) {
             audioNow.index = sec;
             audioNow.loaded = true;
@@ -1569,6 +1892,8 @@
             if (started && started.catch) started.catch(function () { setAudioSub('اضغط عشان تبدأ'); });
             audioNow.playing = true;
             icon('\u23F8');
+            lastWord = -1;
+            startLoop();
         }
 
         toggle.addEventListener('click', function () {
@@ -1576,6 +1901,7 @@
                 audioEl.pause();
                 audioNow.playing = false;
                 icon('\u25B6');
+                stopLoop();
                 savePosition();
                 saveStore();
                 return;
@@ -1631,6 +1957,9 @@
         var content = LESSON_CONTENT[levelNumber + '-' + index];
         if (!content) return;
         bindAudio(levelNumber, index);
+        if (document.getElementById('lab') && typeof LABS !== 'undefined' && LABS[levelNumber + '-' + index]) {
+            labBindLab(levelNumber + '-' + index);
+        }
         var answered = false;
         var quizButtons = document.querySelectorAll('[data-qa]');
         for (var i = 0; i < quizButtons.length; i += 1) {

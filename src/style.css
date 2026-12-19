@@ -419,7 +419,7 @@ button:focus-visible,a:focus-visible,[role="button"]:focus-visible{outline:3px s
 @media (prefers-reduced-motion: reduce){*{animation-duration:.001ms !important;animation-iteration-count:1 !important;transition-duration:.001ms !important}}
 
 /* ===== مشغّل الدرس الصوتي ===== */
-.player{position:sticky;top:0;z-index:6;display:flex;align-items:center;gap:10px;flex-wrap:wrap;
+.player{position:sticky;top:var(--topbar-h,56px);z-index:6;display:flex;align-items:center;gap:10px;flex-wrap:wrap;
   background:var(--ink);color:#fff;border-radius:16px;padding:10px 12px;margin:10px 0 16px;
   box-shadow:0 8px 20px rgba(15,42,51,.18)}
 .player .pbtn{width:44px;height:44px;flex:0 0 44px;border-radius:50%;border:0;background:var(--mark);
@@ -428,7 +428,7 @@ button:focus-visible,a:focus-visible,[role="button"]:focus-visible{outline:3px s
 .player .pbtn:active{transform:scale(.94)}
 .player .pmeta{display:flex;flex-direction:column;flex:1 1 120px;min-width:110px}
 .player .pmeta b{font-size:14px}
-.player .pmeta .sm{font-size:11.5px;opacity:.8;margin:2px 0 0}
+.player .pmeta .sm{font-size:11.5px;color:rgba(255,255,255,.78);opacity:1;margin:2px 0 0}
 .player .pspeeds{display:flex;gap:4px;flex-wrap:wrap}
 .player .prate{border:1px solid rgba(255,255,255,.25);background:transparent;color:#fff;border-radius:999px;
   font-size:11px;padding:5px 8px;cursor:pointer;font-family:inherit;transition:background .18s var(--ease),border-color .18s var(--ease)}
@@ -438,8 +438,56 @@ button:focus-visible,a:focus-visible,[role="button"]:focus-visible{outline:3px s
 
 /* القسم اللي بيتقرأ دلوقتي */
 .ablock{border-radius:14px;transition:background .35s var(--ease),box-shadow .35s var(--ease),padding .35s var(--ease);
-  padding:2px 8px;margin:0 -8px;scroll-margin-top:96px}
+  padding:2px 8px;margin:0 -8px;scroll-margin-top:calc(var(--topbar-h,56px) + 96px)}
 .ablock.on{background:linear-gradient(270deg,rgba(255,196,0,.18),rgba(255,196,0,0));
   box-shadow:inset -4px 0 0 var(--mark);padding:8px 10px;margin:0 -10px}
 .ablock.on h1,.ablock.on h3{color:var(--teal)}
 @media (prefers-reduced-motion: reduce){.ablock{transition:none}}
+
+/* ===== المختبر الحي جوه الدرس ===== */
+.labcard{background:#fff;border:2px solid var(--line);border-radius:20px;padding:16px;margin:6px 0 4px}
+.labhead{display:flex;justify-content:space-between;gap:12px;align-items:flex-start;margin-bottom:12px}
+.labhead b{font-size:16px}
+.labhead .sm{margin-top:4px;line-height:1.7}
+.labbal{text-align:center;background:var(--teal2);border-radius:14px;padding:8px 12px;min-width:104px}
+.labbal span{display:block;font-size:11px;color:var(--mute)}
+.labbal b{font-size:17px;color:var(--teal)}
+.labform{display:flex;gap:8px;align-items:stretch}
+.labform .inp{flex:1 1 auto;margin:0}
+.labform .btn{flex:0 0 auto;width:auto;padding:0 22px}
+.labbar .btn{width:auto;flex:0 0 auto;padding:0 18px;font-size:13px}
+.labmsg{font-size:13px;line-height:1.8;margin:10px 0 0;padding:9px 11px;border-radius:12px;background:var(--mist);color:var(--ink)}
+.labmsg.ok{background:#E8F5EC;color:#1F6B43}
+.labmsg.warn{background:#FFF4CC;color:#5A4300}
+.lablisthead{display:flex;justify-content:space-between;align-items:center;margin:14px 0 6px}
+.lablink{background:none;border:0;color:var(--teal);font-size:12px;font-family:inherit;text-decoration:underline;cursor:pointer;padding:0}
+.lablist{list-style:none;margin:0;padding:0}
+.labrow{display:flex;justify-content:space-between;gap:10px;padding:9px 2px;border-bottom:1px solid var(--line);font-size:13.5px}
+.labrow:last-child{border-bottom:0}
+.labrow b{font-weight:700}
+.labrow b.out{color:#B23A3A}
+.labrow b.in{color:var(--ok)}
+.labbar{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:12px}
+.labbar .sm b{color:var(--teal);font-size:15px}
+.labsheet{margin-top:14px;border-top:1px dashed var(--line);padding-top:14px}
+.labsheet>b{font-size:14px}
+.labchips{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
+.labchip{border:1.5px solid var(--line);background:var(--mist);color:var(--ink);border-radius:999px;
+  padding:8px 12px;font-size:12.5px;font-family:inherit;cursor:pointer;text-align:right;line-height:1.5}
+.labchip.on{border-color:var(--ok);background:#E8F5EC;color:#1F6B43}
+.labsheet label{display:block;margin:8px 0 6px}
+.labsheet .inp{margin:0}
+.labsheet .btn-row{display:flex;gap:8px;margin-top:10px}
+.labsheet .btn{width:auto;flex:1 1 auto;padding:0 18px;font-size:13px}
+.labfound{list-style:none;margin:14px 0 0;padding:0;display:flex;flex-direction:column;gap:8px}
+.labfound li{display:flex;gap:8px;align-items:flex-start;font-size:12.5px;line-height:1.7;color:var(--mute)}
+.labfound .ok{color:var(--ok);font-weight:700}
+
+/* ===== كلمة بكلمة: الكلمة اللي بتتقرأ دلوقتي ===== */
+.w{border-radius:6px;transition:background .1s linear,color .1s linear}
+.w.on{background:rgba(255,196,0,.6);color:var(--ink);font-weight:700}
+/* المثال خلفيته غامقة: التظليل لازم يحافظ على التباين */
+.ablock.example.on{background:var(--ink);box-shadow:inset -4px 0 0 var(--mark),0 0 0 2px rgba(255,196,0,.35)}
+.ablock.example.on p,.ablock.example.on .w{color:#fff}
+.ablock.example .w.on{background:var(--mark);color:var(--ink)}
+@media (prefers-reduced-motion: reduce){.w{transition:none}}
