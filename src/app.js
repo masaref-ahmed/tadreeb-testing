@@ -5,7 +5,7 @@
     /* ================= التخزين ================= */
     var STORE_KEY = 'qa.v2.state';
     var EXAM_STATE_KEY = 'qa.v2.examstate';
-    var APP_VERSION = '2.10';
+    var APP_VERSION = '2.11';
 
     function loadStore() {
         try {
@@ -1068,7 +1068,7 @@
             '<div class="card empty"><span class="ico">' + ICONS.chart + '</span><div><b>مشروع التخرج</b><span>المستوى ' + ar(10) + '</span></div></div>' +
             '</div>';
 
-        if (showCert && !studentName) {
+        if (passed && !studentName) {
             return '<h1 style="font-size:22px;font-weight:900;margin-bottom:4px">' + (passed ? 'مبروك، شهادتك جاهزة' : 'شكل الشهادة') + '</h1>' +
                 '<p class="sm">' + (passed ? 'اكتب اسمك زي ما تحب يظهر على الشهادة، وبعدها تفتح وتقدر تحفظها صورة.' : 'اكتب اسمك وشوف الشهادة بشكلها النهائي. الشهادة الحقيقية بتتعتمد بعد الامتحان النهائي.') + '</p>' +
                 '<div class="card" style="margin-top:14px"><div class="field" style="margin:0">' +
