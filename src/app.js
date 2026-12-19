@@ -5,7 +5,7 @@
     /* ================= التخزين ================= */
     var STORE_KEY = 'qa.v2.state';
     var EXAM_STATE_KEY = 'qa.v2.examstate';
-    var APP_VERSION = '2.8';
+    var APP_VERSION = '2.9';
 
     function loadStore() {
         try {
