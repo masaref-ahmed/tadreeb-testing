@@ -5,7 +5,7 @@
     /* ================= التخزين ================= */
     var STORE_KEY = 'qa.v2.state';
     var EXAM_STATE_KEY = 'qa.v2.examstate';
-    var APP_VERSION = '2.4';
+    var APP_VERSION = '2.5';
 
     function loadStore() {
         try {
@@ -18,10 +18,12 @@
                 read: (parsed && parsed.read) ? parsed.read : {},
                 practice: (parsed && parsed.practice) ? parsed.practice : {},
                 quiz: (parsed && parsed.quiz) ? parsed.quiz : {},
-                mistakes: (parsed && parsed.mistakes) ? parsed.mistakes : {}
+                mistakes: (parsed && parsed.mistakes) ? parsed.mistakes : {},
+                audio: (parsed && parsed.audio) ? parsed.audio : {},
+                audioRate: (parsed && parsed.audioRate) ? parsed.audioRate : 1
             };
         } catch (error) {
-            return { reports: {}, exams: {}, name: '', read: {}, practice: {}, quiz: {}, mistakes: {} };
+            return { reports: {}, exams: {}, name: '', read: {}, practice: {}, quiz: {}, mistakes: {}, audio: {}, audioRate: 1 };
         }
     }
 
@@ -942,7 +944,9 @@
             read: parsed.read || {},
             practice: parsed.practice || {},
             quiz: parsed.quiz || {},
-            mistakes: parsed.mistakes || {}
+            mistakes: parsed.mistakes || {},
+            audio: parsed.audio || {},
+            audioRate: parsed.audioRate || 1
         };
     }
 
@@ -1148,11 +1152,15 @@
         var explain = level.lessons.filter(function (item) { return item.kind === 'lesson'; });
         var position = explain.findIndex(function (item) { return item.t === lesson.t; }) + 1;
 
-        var sections = content.sections.map(function (section) {
-            if (section.code) {
-                return '<h3 class="lh">' + esc(section.h) + '</h3><pre class="code" dir="ltr">' + esc(section.p) + '</pre>';
-            }
-            return '<h3 class="lh">' + esc(section.h) + '</h3><p class="lp">' + esc(section.p) + '</p>';
+        var clips = (typeof AUDIO_CLIPS !== 'undefined' && AUDIO_CLIPS[levelNumber + '-' + index]) || null;
+        var audioBase = clips ? 1 : 0;
+
+        var sections = content.sections.map(function (section, si) {
+            var open = '<div class="ablock" data-sec="' + (si + audioBase) + '">';
+            var body = section.code
+                ? '<h3 class="lh">' + esc(section.h) + '</h3><pre class="code" dir="ltr">' + esc(section.p) + '</pre>'
+                : '<h3 class="lh">' + esc(section.h) + '</h3><p class="lp">' + esc(section.p) + '</p>';
+            return open + body + '</div>';
         }).join('');
 
         var quiz = '<div class="quiz" id="quiz"><div class="qz">سؤال سريع: ' + esc(content.quiz.q) + '</div>' +
@@ -1162,15 +1170,31 @@
 
         var isLast = index >= level.lessons.length - 1;
 
+        var player = '';
+        if (clips) {
+            var savedPos = store.audio[levelNumber + '-' + index];
+            player = '<div class="player" id="player">' +
+                '<button type="button" class="pbtn" id="audio-toggle" aria-label="تشغيل الدرس"><span id="audio-icon">▶</span></button>' +
+                '<div class="pmeta"><b id="audio-title">سمّع الدرس</b><span class="sm" id="audio-sub">' +
+                (savedPos ? 'كمّل من القسم ' + ar((savedPos.sec || 0) + 1) : ar(clips.length) + ' أجزاء · أوفلاين') +
+                '</span></div>' +
+                '<div class="pspeeds" role="group" aria-label="سرعة القراءة">' +
+                [0.75, 1, 1.25, 1.5].map(function (r) {
+                    return '<button type="button" class="prate' + (Number(store.audioRate) === r ? ' on' : '') + '" data-rate="' + r + '">' + (r === 1 ? '1×' : r + '×') + '</button>';
+                }).join('') + '</div>' +
+                '<div class="pbar"><i id="audio-bar"></i></div></div>';
+        }
+
         return '<button class="back" data-go="/level/' + levelNumber + '">‹ المستوى ' + ar(levelNumber) + ' · ' + esc(level.title) + '</button>' +
             '<div class="lessonhead"><span class="pill">الدرس ' + ar(position) + ' من ' + ar(explain.length) + '</span>' +
             '<div class="dots">' + explain.map(function (item, i) { return '<i class="' + (i < position ? 'on' : '') + '"></i>'; }).join('') + '</div></div>' +
-            '<h1 class="ltitle">' + esc(content.title) + '</h1>' +
-            '<p class="lead">' + esc(content.intro) + '</p>' +
+            player +
+            '<div class="ablock" data-sec="0"><h1 class="ltitle">' + esc(content.title) + '</h1>' +
+            '<p class="lead">' + esc(content.intro) + '</p></div>' +
             sections +
-            '<div class="example"><b>' + esc(content.example.title) + '</b><p>' + esc(content.example.text) + '</p></div>' +
+            '<div class="ablock example" data-sec="' + (audioBase + content.sections.length) + '"><b>' + esc(content.example.title) + '</b><p>' + esc(content.example.text) + '</p></div>' +
             quiz +
-            '<div class="summary"><b>الخلاصة:</b> ' + esc(content.summary) + '</div>' +
+            '<div class="ablock summary" data-sec="' + (audioBase + content.sections.length + 1) + '"><b>الخلاصة:</b> ' + esc(content.summary) + '</div>' +
             '<div class="btn-row"><button class="btn" id="lesson-done" data-tap>' + (isLast ? 'خلصت الدرس، رجع للمستوى' : 'خلصت الدرس، اللي بعده') + '</button></div>';
     }
 
@@ -1244,6 +1268,8 @@
         } catch (error) {
             view = errorScreen();
         }
+
+        stopAudio();
 
         var html = typeof view === 'string' ? view : (view && view.html) || '';
         var viewEl = document.getElementById('view');
@@ -1458,6 +1484,144 @@
             '</ul><div class="summary" style="margin-top:12px"><b>إجابة نموذجية:</b><br>' + esc(practice.model) + '</div></div>';
     }
 
+    /* ================= الدروس المسموعة ================= */
+    var audioEl = null;
+    var audioNow = { key: null, clips: null, index: 0, playing: false };
+
+    function stopAudio() {
+        if (audioEl) audioEl.pause();
+        audioNow.playing = false;
+        var icon = document.getElementById('audio-icon');
+        if (icon) icon.textContent = '\u25B6';
+    }
+
+    function markSection(sec) {
+        var blocks = document.querySelectorAll('.ablock');
+        for (var i = 0; i < blocks.length; i += 1) {
+            var on = Number(blocks[i].getAttribute('data-sec')) === Number(sec);
+            blocks[i].classList.toggle('on', on);
+            if (on && typeof blocks[i].scrollIntoView === 'function') {
+                blocks[i].scrollIntoView({ block: 'center', behavior: 'smooth' });
+            }
+        }
+    }
+
+    function setAudioSub(text) {
+        var sub = document.getElementById('audio-sub');
+        if (sub) sub.textContent = text;
+    }
+
+    function bindAudio(levelNumber, index) {
+        var key = levelNumber + '-' + index;
+        var clips = (typeof AUDIO_CLIPS !== 'undefined' && AUDIO_CLIPS[key]) || null;
+        var toggle = document.getElementById('audio-toggle');
+        if (!clips || !toggle) return;
+
+        if (!audioEl) {
+            audioEl = new Audio();
+            audioEl.preload = 'auto';
+        }
+        audioNow.key = key;
+        audioNow.clips = clips;
+        var saved = store.audio[key] || { sec: 0, time: 0 };
+        audioNow.index = Math.min(Math.max(saved.sec || 0, 0), clips.length - 1);
+        /* أول تشغيل بعد فتح الدرس يبدأ من المكان المحفوظ، وبعد كده من موضع المشغّل نفسه */
+        audioNow.pendingTime = Number(saved.time) || 0;
+        audioNow.loaded = false;
+
+        function savePosition() {
+            store.audio[key] = { sec: audioNow.index, time: audioEl.currentTime || 0 };
+        }
+
+        function setBar(ratio, time, total) {
+            var bar = document.getElementById('audio-bar');
+            if (!bar) return;
+            bar.style.width = Math.max(0, Math.min(1, ratio)) * 100 + '%';
+            if (typeof time === 'number') bar.setAttribute('data-time', time.toFixed(2));
+            if (typeof total === 'number') bar.setAttribute('data-dur', total.toFixed(2));
+        }
+
+        function clipDuration(sec) {
+            var clip = clips[sec];
+            if (clip && typeof clip === 'object' && clip.dur) return Number(clip.dur);
+            return 0;
+        }
+
+        function clipSource(sec) {
+            var clip = clips[sec];
+            return (clip && typeof clip === 'object') ? clip.src : clip;
+        }
+
+        function icon(value) {
+            var el = document.getElementById('audio-icon');
+            if (el) el.textContent = value;
+        }
+
+        function playSection(sec, fromTime) {
+            audioNow.index = sec;
+            audioNow.loaded = true;
+            audioEl.src = clipSource(sec);
+            audioEl.playbackRate = Number(store.audioRate) || 1;
+            try { audioEl.currentTime = fromTime || 0; } catch (error) { /* أول تحميل */ }
+            markSection(sec);
+            setAudioSub('القسم ' + ar(sec + 1) + ' من ' + ar(clips.length));
+            var started = audioEl.play();
+            if (started && started.catch) started.catch(function () { setAudioSub('اضغط عشان تبدأ'); });
+            audioNow.playing = true;
+            icon('\u23F8');
+        }
+
+        toggle.addEventListener('click', function () {
+            if (audioNow.playing) {
+                audioEl.pause();
+                audioNow.playing = false;
+                icon('\u25B6');
+                savePosition();
+                saveStore();
+                return;
+            }
+            playSection(audioNow.index, audioNow.loaded ? (audioEl.currentTime || 0) : audioNow.pendingTime);
+        });
+
+        audioEl.onended = function () {
+            if (audioNow.index + 1 < clips.length) {
+                playSection(audioNow.index + 1, 0);
+            } else {
+                audioNow.playing = false;
+                icon('\u25B6');
+                setAudioSub('خلص الدرس الصوتي');
+                markSection(-1);
+                store.audio[key] = { sec: 0, time: 0 };
+                saveStore();
+            }
+        };
+
+        var lastSaved = 0;
+        audioEl.ontimeupdate = function () {
+            var d = audioEl.duration;
+            if (!isFinite(d) || d <= 0) d = clipDuration(audioNow.index);
+            if (d) setBar(audioEl.currentTime / d, audioEl.currentTime, d);
+            var now = Date.now();
+            if (now - lastSaved > 2000) {
+                lastSaved = now;
+                savePosition();
+            }
+        };
+
+        var rates = document.querySelectorAll('.prate');
+        for (var r = 0; r < rates.length; r += 1) {
+            rates[r].addEventListener('click', function (event) {
+                var rate = Number(event.currentTarget.getAttribute('data-rate'));
+                store.audioRate = rate;
+                saveStore();
+                audioEl.playbackRate = rate;
+                for (var k = 0; k < rates.length; k += 1) rates[k].classList.toggle('on', rates[k] === event.currentTarget);
+            });
+        }
+
+        if (saved.time > 0.5 || saved.sec > 0) markSection(audioNow.index);
+    }
+
     function bindLesson() {
         var path = currentPath();
         if (path.indexOf('/lesson/') !== 0) return;
@@ -1466,6 +1630,7 @@
         var index = Number(parts[3]);
         var content = LESSON_CONTENT[levelNumber + '-' + index];
         if (!content) return;
+        bindAudio(levelNumber, index);
         var answered = false;
         var quizButtons = document.querySelectorAll('[data-qa]');
         for (var i = 0; i < quizButtons.length; i += 1) {

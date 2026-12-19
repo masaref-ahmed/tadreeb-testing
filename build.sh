@@ -8,14 +8,20 @@ ROOT="$(cd "$(dirname "$0")" && pwd)"
 ANDROID_HOME="${ANDROID_HOME:-$HOME/Android/Sdk}"
 BT="$ANDROID_HOME/build-tools/34.0.0"
 PLATFORM="$ANDROID_HOME/platforms/android-34/android.jar"
-VERSION_CODE="${VERSION_CODE:-13}"
-VERSION_NAME="${VERSION_NAME:-2.3}"
+VERSION_CODE="${VERSION_CODE:-15}"
+VERSION_NAME="${VERSION_NAME:-2.5}"
 KEYSTORE="${1:-}"
 OUT="${2:-$ROOT/dist/tadreeb-$VERSION_NAME.apk}"
 
 mkdir -p "$ROOT/android/assets/fonts" "$ROOT/android/build/gen" "$ROOT/android/build/classes" "$ROOT/android/build/dex" "$(dirname "$OUT")"
 cp "$ROOT"/src/*.html "$ROOT"/src/*.js "$ROOT"/src/*.css "$ROOT/android/assets/"
 cp "$ROOT"/src/fonts/*.woff2 "$ROOT/android/assets/fonts/"
+# الدروس المسموعة: ملفات الصوت بتتحزم جوه الـAPK (أوفلاين، بدون إذن)
+if [ -d "$ROOT/src/audio" ]; then
+  mkdir -p "$ROOT/android/assets/audio"
+  rm -f "$ROOT"/android/assets/audio/*.ogg
+  cp "$ROOT"/src/audio/*.ogg "$ROOT/android/assets/audio/"
+fi
 
 cd "$ROOT/android"
 rm -rf build/gen build/classes build/dex build/*.apk build/res.zip

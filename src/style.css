@@ -417,3 +417,29 @@ h1, h2.sec, .lvl h2, .cert .t { animation: glowText 4.4s ease-in-out infinite; }
 button:focus-visible,a:focus-visible,[role="button"]:focus-visible{outline:3px solid #1F6F78;outline-offset:2px}
 .warnbar{background:#FFF4CC;color:#5A4300;border:1px solid #E8CF7A;border-radius:12px;padding:10px 12px;font-size:13px;line-height:1.7;margin-bottom:10px}
 @media (prefers-reduced-motion: reduce){*{animation-duration:.001ms !important;animation-iteration-count:1 !important;transition-duration:.001ms !important}}
+
+/* ===== مشغّل الدرس الصوتي ===== */
+.player{position:sticky;top:0;z-index:6;display:flex;align-items:center;gap:10px;flex-wrap:wrap;
+  background:var(--ink);color:#fff;border-radius:16px;padding:10px 12px;margin:10px 0 16px;
+  box-shadow:0 8px 20px rgba(15,42,51,.18)}
+.player .pbtn{width:44px;height:44px;flex:0 0 44px;border-radius:50%;border:0;background:var(--mark);
+  color:var(--ink);font-size:17px;line-height:1;display:grid;place-items:center;cursor:pointer;
+  transition:transform .18s var(--ease),box-shadow .18s var(--ease)}
+.player .pbtn:active{transform:scale(.94)}
+.player .pmeta{display:flex;flex-direction:column;flex:1 1 120px;min-width:110px}
+.player .pmeta b{font-size:14px}
+.player .pmeta .sm{font-size:11.5px;opacity:.8;margin:2px 0 0}
+.player .pspeeds{display:flex;gap:4px;flex-wrap:wrap}
+.player .prate{border:1px solid rgba(255,255,255,.25);background:transparent;color:#fff;border-radius:999px;
+  font-size:11px;padding:5px 8px;cursor:pointer;font-family:inherit;transition:background .18s var(--ease),border-color .18s var(--ease)}
+.player .prate.on{background:var(--teal2);color:var(--ink);border-color:var(--teal2);font-weight:700}
+.player .pbar{flex:1 1 100%;height:4px;border-radius:99px;background:rgba(255,255,255,.18);overflow:hidden}
+.player .pbar i{display:block;height:100%;width:0;background:var(--mark);transition:width .25s linear}
+
+/* القسم اللي بيتقرأ دلوقتي */
+.ablock{border-radius:14px;transition:background .35s var(--ease),box-shadow .35s var(--ease),padding .35s var(--ease);
+  padding:2px 8px;margin:0 -8px;scroll-margin-top:96px}
+.ablock.on{background:linear-gradient(270deg,rgba(255,196,0,.18),rgba(255,196,0,0));
+  box-shadow:inset -4px 0 0 var(--mark);padding:8px 10px;margin:0 -10px}
+.ablock.on h1,.ablock.on h3{color:var(--teal)}
+@media (prefers-reduced-motion: reduce){.ablock{transition:none}}

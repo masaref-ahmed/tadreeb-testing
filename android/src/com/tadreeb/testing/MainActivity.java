@@ -60,8 +60,13 @@ public class MainActivity extends Activity {
                 else if (path.endsWith(".png")) mime = "image/png";
                 else if (path.endsWith(".woff2")) mime = "font/woff2";
                 else if (path.endsWith(".svg")) mime = "image/svg+xml";
+                else if (path.endsWith(".ogg")) mime = "audio/ogg";
+                else if (path.endsWith(".m4a")) mime = "audio/mp4";
+                else if (path.endsWith(".mp3")) mime = "audio/mpeg";
                 try {
-                    return new WebResourceResponse(mime, "utf-8", getAssets().open(path));
+                    /* الملفات الصوتية بتتبعت من غير ترميز نص */
+                    String charset = mime.startsWith("audio/") ? null : "utf-8";
+                    return new WebResourceResponse(mime, charset, getAssets().open(path));
                 } catch (IOException error) {
                     return null;
                 }
