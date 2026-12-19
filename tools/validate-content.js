@@ -161,7 +161,43 @@ const pctFirstTwo = total ? Math.round(((indexTotals[0] + indexTotals[1]) / tota
 const pctLongest = total ? Math.round((longest / total) * 100) : 0;
 console.log(`\nالإجمالي: ${total} سؤال · index=${JSON.stringify(indexTotals)} · أول اختيارين ${pctFirstTwo}% · الأطول ${pctLongest}%`);
 
-if (pctLongest > 60) problems.push(`الإجابة الصح هي الأطول في ${pctLongest}% من الأسئلة (الحد ٦٠%)`);
+if (pctLongest > 25) problems.push(`الإجابة الصح هي الأطول في ${pctLongest}% من أسئلة الامتحانات (الحد ٢٥%)`);
+
+/* نفس الفحص للكويزات */
+const quizList = [];
+Object.keys(LESSON_CONTENT || {}).forEach((key) => {
+    const quiz = LESSON_CONTENT[key] && LESSON_CONTENT[key].quiz;
+    if (quiz && Array.isArray(quiz.options)) quizList.push({ key, quiz });
+});
+let quizLongest = 0;
+let quizShortest = 0;
+let quizBigGap = 0;
+quizList.forEach(({ quiz }) => {
+    const lengths = quiz.options.map((o) => String(o).length);
+    const correct = lengths[quiz.answer] || 0;
+    const others = lengths.filter((_, i) => i !== quiz.answer);
+    const maxOther = Math.max.apply(null, others.concat([0]));
+    const minOther = Math.min.apply(null, others.concat([correct]));
+    if (correct > maxOther) {
+        quizLongest += 1;
+        if (correct - maxOther > 6) quizBigGap += 1;
+    }
+    if (correct < minOther) quizShortest += 1;
+});
+const quizPct = quizList.length ? Math.round((quizLongest / quizList.length) * 100) : 0;
+console.log(`\nكويزات: ${quizList.length} · الإجابة الصح هي الأطول ${quizLongest} (${quizPct}%) · الأقصر ${quizShortest}`);
+if (quizBigGap > 0) problems.push(`كويزات: ${quizBigGap} سؤال الإجابة الصح فيه أطول من كل الاختيارات بفرق أكتر من ٦ حروف`);
+if (quizPct > 25) problems.push(`كويزات: الإجابة الصح هي الأطول في ${quizPct}% (الحد ٢٥%)`);
+
+/* فرق كبير في الطول في الامتحانات */
+let examBigGap = 0;
+everyMcq.forEach((q) => {
+    const lengths = q.options.map((o) => String(o).length);
+    const correct = lengths[q.answer] || 0;
+    const others = lengths.filter((_, i) => i !== q.answer);
+    if (correct > Math.max.apply(null, others.concat([0])) + 6) examBigGap += 1;
+});
+if (examBigGap > 0) problems.push(`امتحانات: ${examBigGap} سؤال الإجابة الصح فيه أطول من كل الاختيارات بفرق أكتر من ٦ حروف`);
 if (indexTotals[3] === 0 && total > 20) warnings.push('مفيش ولا سؤال إجابته index ٣ في المصدر (التخليط وقت العرض بيغطي ده)');
 
 let quizTotal = 0;

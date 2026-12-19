@@ -5,7 +5,7 @@
     /* ================= التخزين ================= */
     var STORE_KEY = 'qa.v2.state';
     var EXAM_STATE_KEY = 'qa.v2.examstate';
-    var APP_VERSION = '2.3';
+    var APP_VERSION = '2.4';
 
     function loadStore() {
         try {
@@ -355,6 +355,35 @@
         if (n === 1) return true;
         var prev = store.exams['level-' + (n - 1)];
         return Boolean(prev && prev.passed);
+    }
+
+    /* عدد كويزات الدرس اللي اتجاوبت صح في المستوى */
+    function quizDoneCount(n) {
+        var total = 0;
+        LEVELS[n - 1].lessons.forEach(function (item, i) {
+            var saved = (store.quiz || {})[n + '-' + i];
+            if (saved && saved.correct) total += 1;
+        });
+        return total;
+    }
+
+    /* ترتيب عرض مختلط لاختيارات الكويز، ثابت طول الجلسة */
+    var quizOrders = {};
+    function quizOrder(key, length) {
+        var saved = quizOrders[key];
+        if (!saved || saved.length !== length) {
+            var order = [];
+            for (var i = 0; i < length; i += 1) order.push(i);
+            for (var k = order.length - 1; k > 0; k -= 1) {
+                var r = Math.floor(Math.random() * (k + 1));
+                var tmp = order[k];
+                order[k] = order[r];
+                order[r] = tmp;
+            }
+            quizOrders[key] = order;
+            saved = order;
+        }
+        return saved;
     }
 
     function explainCount(n) {
@@ -1127,8 +1156,8 @@
         }).join('');
 
         var quiz = '<div class="quiz" id="quiz"><div class="qz">سؤال سريع: ' + esc(content.quiz.q) + '</div>' +
-            content.quiz.options.map(function (option, i) {
-                return '<button type="button" class="opt" data-qa="' + i + '" data-tap><span class="bullet"></span><span>' + esc(option) + '</span></button>';
+            quizOrder(levelNumber + '-' + index, content.quiz.options.length).map(function (i) {
+                return '<button type="button" class="opt" data-qa="' + i + '" data-tap><span class="bullet"></span><span>' + esc(content.quiz.options[i]) + '</span></button>';
             }).join('') + '<div id="qres"></div></div>';
 
         var isLast = index >= level.lessons.length - 1;
